@@ -2,6 +2,18 @@
 
 A hybrid (Capacitor) Android app: React + TypeScript UI with a native Java mail engine (Jakarta/JavaMail).
 
+## Screenshots
+
+Captured from the built-in demo mode (`npm run dev`) with sample data.
+
+| Inbox | Daily plan | Worth reading |
+|---|---|---|
+| <img src="docs/screenshots/01-inbox.png" width="220"> | <img src="docs/screenshots/02-daily-plan.png" width="220"> | <img src="docs/screenshots/03-worth-reading.png" width="220"> |
+
+| Tell AI | Tasks | Calendar | AI automations |
+|---|---|---|---|
+| <img src="docs/screenshots/04-tell-ai.png" width="170"> | <img src="docs/screenshots/06-tasks.png" width="170"> | <img src="docs/screenshots/05-calendar.png" width="170"> | <img src="docs/screenshots/07-ai-automations.png" width="170"> |
+
 ## Features
 
 - **Multiple accounts** over IMAP/SMTP, auto-configured for Gmail, Outlook, Yahoo, iCloud, Zoho, AOL, GMX and Yandex, with manual server settings for anything else
