@@ -43,7 +43,7 @@ export function Tasks({ onOpenMail, toast, onMenu }: Props) {
   return (
     <div className="pane">
       <header className="topbar big">
-        {onMenu && <button className="icon-btn" onClick={onMenu}><Icon name="menu" /></button>}
+        {onMenu && <button className="icon-btn" onClick={onMenu} aria-label="Menu"><Icon name="menu" /></button>}
         <div className="title">Tasks<small>{open.length} open · {done.length} done</small></div>
         <button className="icon-btn" onClick={reload}><Icon name="refresh" /></button>
       </header>

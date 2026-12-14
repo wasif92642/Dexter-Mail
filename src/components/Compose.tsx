@@ -4,6 +4,8 @@ import {
   expandSnippet, getSignatures, getTemplates, learnFromAddressList, saveTemplates, suggestContacts, type Signature, type Template,
 } from '../lib/prefs';
 import type { Toast } from '../App';
+import { askText } from '../lib/dialog';
+import { device } from '../lib/platform';
 import { errMsg, escapeHtml, fileToBase64, fmtSize } from '../lib/util';
 import { markdownToHtml, markdownToText } from '../lib/smart';
 import { aiReady, fixGrammar, loadAiConfig, rewrite, suggestContinuation, writeEmail, type AiConfig } from '../ai/ai';
@@ -131,9 +133,9 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
     setD((x) => ({ ...x, body: next }));
     requestAnimationFrame(() => { el.focus(); el.selectionStart = el.selectionEnd = s + 2; });
   }
-  function link() {
-    const url = prompt('Link URL (https://…)');
-    if (url) wrap('[', `](${url.startsWith('http') ? url : `https://${url}`})`, 'link text');
+  async function link() {
+    const url = await askText('Link URL', { value: 'https://' });
+    if (url && url !== 'https://') wrap('[', `](${url.startsWith('http') ? url : `https://${url}`})`, 'link text');
   }
 
   function insertAtCursor(text: string) {
@@ -251,11 +253,11 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
     if (t.subject && !d.subject) setD((x) => ({ ...x, subject: t.subject! }));
     setSheet('');
   }
-  function saveAsTemplate() {
+  async function saveAsTemplate() {
     const el = body.current;
     const text = el && el.selectionStart !== el.selectionEnd ? d.body.slice(el.selectionStart, el.selectionEnd) : d.body;
     if (!text.trim()) return toast('Write the text first', 'err');
-    const name = prompt('Template name:', d.subject || 'My template');
+    const name = await askText('Template name', { value: d.subject || 'My template', ok: 'Save' });
     if (!name) return;
     const next = [...templates, { id: 't' + Date.now(), name, body: text.trim() }];
     setTemplates(next); saveTemplates(next); toast('Template saved');
@@ -467,13 +469,13 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
             <button className="chip" onClick={() => aiTransform('Formalising', (t) => rewrite(t, 'Make the tone more formal and professional.'))}>Formal</button>
             <button className="chip" onClick={() => aiTransform('Friendlier', (t) => rewrite(t, 'Make the tone warmer and more friendly.'))}>Friendly</button>
             <button className="chip" onClick={() => aiTransform('Translating', (t) => rewrite(t, 'Translate to clear, professional English. The input may be Urdu, Roman Urdu or another language.'))}>→ English</button>
-            <button className="chip" onClick={() => { const l = prompt('Translate to:', 'Urdu'); if (l) aiTransform('Translating', (t) => rewrite(t, `Translate to ${l}.`)); }}>Translate…</button>
+            <button className="chip" onClick={async () => { const l = await askText('Translate to', { value: 'Urdu' }); if (l) aiTransform('Translating', (t) => rewrite(t, `Translate to ${l}.`)); }}>Translate…</button>
           </div>
         )}
       </div>
 
       {sheet === 'schedule' && <TimeSheet title="Schedule send" onClose={() => setSheet('')} onPick={(at) => { setSheet(''); schedule(at); }}
-        extra={<p className="muted small pad-s">Sent from your phone at that time, even if the app is closed.</p>} />}
+        extra={<p className="muted small pad-s">{device === 'phone' ? 'Sent from your phone at that time, even if the app is closed.' : 'Sent from this computer at that time. Keep Dexter Mail running (it stays in the tray).'}</p>} />}
 
       {sheet === 'options' && (
         <Sheet title="Send options" onClose={() => setSheet('')}>

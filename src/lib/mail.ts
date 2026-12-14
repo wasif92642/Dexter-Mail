@@ -1,5 +1,9 @@
-import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { createDesktopMail } from './desktopBridge';
 import { mailMock } from './mailMock';
+import { desktop, isDesktop, isNative } from './platform';
+
+export { isDesktop, isNative };
 
 export type Security = 'ssl' | 'starttls' | 'none';
 
@@ -31,6 +35,7 @@ export interface Folder {
   total: number;
   depth: number;
   selectable: boolean;
+  special?: boolean; // marked by the server as the folder for its role
 }
 
 export interface Address { name?: string; email: string }
@@ -150,6 +155,9 @@ export interface MailPluginApi {
   authenticate(o: { reason?: string }): Promise<{ ok: boolean; available: boolean; error?: string }>;
   getSharedContent(): Promise<SharedContent>;
   shareFile(o: { name: string; text: string; mime?: string }): Promise<void>;
+  // setup transfer: passwords are added and removed by the native side, never handed to the UI
+  sealConfig(o: { passphrase: string; payload: string }): Promise<{ data: string }>;
+  openConfig(o: { passphrase: string; data: string }): Promise<{ payload: string; accounts: { added: number; updated: number }; idMap: Record<string, string> }>;
   // notifications & system
   checkNow(): Promise<{ results: Record<string, CheckResult> }>;
   notificationStatus(): Promise<NotifyStatus>;
@@ -160,12 +168,10 @@ export interface MailPluginApi {
   getInsets(): Promise<Insets>;
   setSystemBars(o: { dark: boolean }): Promise<void>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  addListener(event: 'openMessage' | 'share', cb: (d: any) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'openMessage' | 'share' | 'newMail', cb: (d: any) => void): Promise<PluginListenerHandle>;
 }
 
-export const isNative = Capacitor.isNativePlatform();
-
-export const Mail: MailPluginApi = isNative ? registerPlugin<MailPluginApi>('Mail') : mailMock;
+export const Mail: MailPluginApi = isNative ? registerPlugin<MailPluginApi>('Mail') : desktop ? createDesktopMail(desktop) : mailMock;
 
 export const accountLabel = (a?: Account) => (a ? a.label || a.name || a.email : '');
 

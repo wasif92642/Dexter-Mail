@@ -80,7 +80,7 @@ export function Briefing({ accounts, onOpen, onGo, onScreen, toast, onMenu, onCo
   return (
     <div className="pane">
       <header className="topbar big">
-        {onMenu && <button className="icon-btn" onClick={onMenu}><Icon name="menu" /></button>}
+        {onMenu && <button className="icon-btn" onClick={onMenu} aria-label="Menu"><Icon name="menu" /></button>}
         <div className="title">{greet} 👋<small>{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</small></div>
         <button className="icon-btn" onClick={() => onScreen('ask')} title="Ask your inbox"><Icon name="question" /></button>
       </header>

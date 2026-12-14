@@ -1,18 +1,13 @@
 import { useState } from 'react';
 import { Mail, accountLabel, type Account, type Folder, type FolderRole } from '../lib/mail';
 import type { Selection } from '../App';
+import { askText } from '../lib/dialog';
+import { organizeFolders, type FolderRow } from '../lib/folders';
 import { Icon, type IconName } from './Icons';
 
 const ROLE_ICON: Record<FolderRole, IconName> = {
   inbox: 'inbox', sent: 'send', drafts: 'draft', trash: 'trash', junk: 'junk', archive: 'archive', all: 'layers', flagged: 'star', other: 'folder',
 };
-const ROLE_ORDER: FolderRole[] = ['inbox', 'flagged', 'drafts', 'sent', 'archive', 'all', 'junk', 'trash'];
-
-export function sortFolders(fs: Folder[]) {
-  const special = ROLE_ORDER.flatMap((r) => fs.filter((f) => f.role === r));
-  const rest = fs.filter((f) => f.role === 'other').sort((a, b) => a.fullName.localeCompare(b.fullName));
-  return [...special, ...rest];
-}
 
 interface Props {
   open: boolean;
@@ -39,10 +34,11 @@ const TOOLS: { id: DrawerTool; label: string; icon: IconName }[] = [
 
 export function Drawer({ open, accounts, folders, sel, onClose, onSelect, onSettings, onAddAccount, onTool, onRefreshFolders }: Props) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [showMore, setShowMore] = useState<Record<string, boolean>>({});
   const totalUnread = accounts.reduce((n, a) => n + (folders[a.id]?.find((f) => f.role === 'inbox')?.unread || 0), 0);
 
   async function newFolder(a: Account) {
-    const name = prompt(`New folder in ${accountLabel(a)}:`);
+    const name = await askText(`New folder in ${accountLabel(a)}`, { ok: 'Create' });
     if (!name?.trim()) return;
     try { await Mail.createFolder({ accountId: a.id, name: name.trim() }); onRefreshFolders(); } catch (e) { alert(String(e)); }
   }
@@ -64,8 +60,21 @@ export function Drawer({ open, accounts, folders, sel, onClose, onSelect, onSett
           </button>
 
           {accounts.map((a) => {
-            const fs = sortFolders(folders[a.id] || []);
+            const { main, duplicates } = organizeFolders(folders[a.id] || []);
             const isCollapsed = collapsed[a.id];
+            const isActive = (f: Folder) => sel.accountId === a.id && sel.folder === f.fullName;
+            const openMore = showMore[a.id] ?? duplicates.some((r) => isActive(r.folder));
+            const row = ({ folder: f, label, depth }: FolderRow) => (
+              <button key={f.fullName}
+                disabled={!f.selectable}
+                className={`nav-item folder ${isActive(f) ? 'active' : ''}`}
+                style={{ paddingLeft: 20 + depth * 16 }}
+                onClick={() => onSelect({ accountId: a.id, folder: f.fullName, label })}>
+                <Icon name={ROLE_ICON[f.role]} size={19} />
+                <span className="grow ellipsis">{label}</span>
+                {f.unread > 0 && f.role !== 'sent' && f.role !== 'trash' && <span className="count">{f.unread}</span>}
+              </button>
+            );
             return (
               <div key={a.id} className="acct-block">
                 <button className="acct-head" onClick={() => setCollapsed((c) => ({ ...c, [a.id]: !c[a.id] }))}>
@@ -78,18 +87,16 @@ export function Drawer({ open, accounts, folders, sel, onClose, onSelect, onSett
                 </button>
                 {!isCollapsed && (
                   <>
-                    {fs.length === 0 && <div className="muted pad-s">Loading folders…</div>}
-                    {fs.map((f) => (
-                      <button key={f.fullName}
-                        disabled={!f.selectable}
-                        className={`nav-item folder ${sel.accountId === a.id && sel.folder === f.fullName ? 'active' : ''}`}
-                        style={{ paddingLeft: 20 + f.depth * 16 }}
-                        onClick={() => onSelect({ accountId: a.id, folder: f.fullName, label: f.name })}>
-                        <Icon name={ROLE_ICON[f.role]} size={19} />
-                        <span className="grow ellipsis">{f.name}</span>
-                        {f.unread > 0 && f.role !== 'sent' && f.role !== 'trash' && <span className="count">{f.unread}</span>}
-                      </button>
-                    ))}
+                    {main.length === 0 && <div className="muted pad-s">Loading folders…</div>}
+                    {main.map(row)}
+                    {duplicates.length > 0 && (
+                      <>
+                        <button className="nav-item folder subtle" style={{ paddingLeft: 20 }} onClick={() => setShowMore((m) => ({ ...m, [a.id]: !openMore }))}>
+                          <span className={`chev ${openMore ? 'down' : ''}`}>›</span> <span className="grow">Duplicate folders ({duplicates.length})</span>
+                        </button>
+                        {openMore && duplicates.map(row)}
+                      </>
+                    )}
                     <button className="nav-item folder subtle" style={{ paddingLeft: 20 }} onClick={() => newFolder(a)}>
                       <Icon name="plus" size={18} /> <span className="grow">New folder</span>
                     </button>

@@ -4,6 +4,7 @@ import type { Toast } from '../App';
 import { errMsg } from '../lib/util';
 import { getSignatures, getSnippets, saveSignatures, saveSnippets, type Signature, type Snippet } from '../lib/prefs';
 import { loadNotifyPrefs, saveNotifyPrefs, type NotifyPrefs } from '../lib/smart';
+import { device, isDesktop } from '../lib/platform';
 import { Icon } from './Icons';
 import { Empty, Header, Section, Toggle } from './ui';
 
@@ -51,7 +52,7 @@ export function NotifyCheck({ accounts, onBack, toast }: { accounts: Account[]; 
     { ok: st.channelImportance >= 4, label: 'Pop-up (heads-up) alerts', hint: st.channelImportance === 0 ? 'The “New email” category is turned off' : 'Set “New email” to “Pop on screen” / Urgent', fix: () => Mail.openNotificationSettings({ channel: 'new_mail' }), fixLabel: 'Open' },
     { ok: st.batteryUnrestricted, label: 'Battery: unrestricted', hint: 'Lets the app check mail while your phone sleeps', fix: () => Mail.requestBatteryExemption().finally(() => setTimeout(refresh, 1500)), fixLabel: 'Fix' },
     { ok: st.realtime && st.syncEnabled, label: 'Instant push (IMAP IDLE)', hint: 'New mail within seconds', fix: () => Mail.getSyncSettings().then((s) => Mail.setSyncSettings({ ...s, enabled: true, realtime: true })).then(refresh), fixLabel: 'Turn on' },
-  ] : [];
+  ].filter((r) => !isDesktop || !r.label.startsWith('Battery')) : [];
   const allGood = rows.length > 0 && rows.every((r) => r.ok);
   const oem = (st?.manufacturer || '').toLowerCase();
   const aggressive = /xiaomi|redmi|poco|oppo|realme|vivo|iqoo|huawei|honor|infinix|tecno|itel|oneplus|samsung|asus|meizu/.test(oem);
@@ -223,7 +224,7 @@ export function Rules({ accounts, onBack, toast }: { accounts: Account[]; onBack
             ))}
           </div>
         )}
-        <p className="muted small pad-s">Rules run on your phone when new mail arrives (first matching rule wins).</p>
+        <p className="muted small pad-s">Rules run on your {device} when new mail arrives (first matching rule wins).</p>
       </div>
     </div>
   );

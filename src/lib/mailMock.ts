@@ -1,3 +1,4 @@
+import { openInBrowser, sealInBrowser } from './mailMockVault';
 // In-browser demo backend so the UI can be developed with `npm run dev` without a phone.
 import type { Account, Folder, Followup, MailPluginApi, MessageBody, MessageHeader, OutgoingMessage, ScheduledMail, SnoozeRec, SyncSettings } from './mail';
 
@@ -149,6 +150,19 @@ export const mailMock: MailPluginApi = {
   async openNotificationSettings() {},
   async requestBatteryExemption() {},
   async openAutostartSettings() { return { opened: false }; },
+  async sealConfig({ passphrase, payload }) { return { data: await sealInBrowser(passphrase, JSON.parse(payload), accounts) }; },
+  async openConfig({ passphrase, data }) {
+    const payload = await openInBrowser(passphrase, data);
+    const incoming = (payload.accounts || []) as Account[];
+    delete payload.accounts;
+    let added = 0;
+    for (const a of incoming) {
+      if (!accounts.some((x) => x.id === a.id)) added++;
+      const { password: _pw, ...rest } = a;
+      accounts = accounts.filter((x) => x.id !== a.id).concat(rest);
+    }
+    return { payload: JSON.stringify(payload), accounts: { added, updated: incoming.length - added }, idMap: {} };
+  },
   async getInsets() { return {}; },
   async setSystemBars() {},
 };

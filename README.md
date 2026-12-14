@@ -1,6 +1,6 @@
-# Dexter Mail — personal Android email client
+# Dexter Mail — personal email client for Android and desktop
 
-A hybrid (Capacitor) Android app: React + TypeScript UI with a native Java mail engine (Jakarta/JavaMail).
+One React + TypeScript UI, two shells: an Android app (Capacitor, native Java mail engine with JavaMail) and a desktop app (Electron, Node mail engine).
 
 ## Screenshots
 
@@ -45,6 +45,8 @@ Captured from the built-in demo mode (`npm run dev`) with sample data.
   - The Today tab turns mail, tasks and events into a short summary, a prioritized checklist, "worth reading" notes and a safe-to-skip list
   - **Tell AI** (typed or spoken): creates tasks, calendar events, email drafts and inbox rules, each confirmed before it runs
   - Optional automations (off by default): daily plan, emails → tasks, reply drafts (never sent), inbox sorting. They run while the app is open.
+- **Move your setup between devices (v1.4)**: export one password-protected config file (accounts with passwords, AI keys, rules, tasks, templates, signatures, preferences) and import it on any phone or computer
+- **Folders (v1.4)**: when a server has several folders for one purpose (Sent, Sent Items, INBOX.Sent), one is used and shown in the main list; the others are grouped under *Duplicate folders*
 - Light and dark themes, drawn edge-to-edge under transparent system bars. Passwords and AI keys are stored encrypted with the Android Keystore.
 
 ## Build and install
@@ -63,6 +65,24 @@ In Android Studio:
 After changing UI code, run `npm run sync` and press Run again.
 
 UI-only development in a desktop browser (uses demo data): `npm run dev`.
+
+## Desktop app (Windows)
+
+```powershell
+npm install
+npm --prefix desktop install
+npm --prefix desktop start      # run it
+npm --prefix desktop run dist   # installer and portable .exe in desktop/release
+npm --prefix desktop test       # mail engine tests against local fake servers
+```
+
+The builds are unsigned, so Windows SmartScreen asks for confirmation on first run. Closing the window keeps the app in the tray so that mail checks, reminders and scheduled sends continue; quit from the tray icon.
+
+Differences from the phone: no app lock, home-screen widget or notification action buttons; the calendar shows events added in Dexter Mail (it cannot read your computer's calendars); dictation uses Windows + H.
+
+## Moving your setup
+
+**Settings → Move setup between devices → Export config file**, choose a password, then **Import config file** on the other device (also offered on the first-run screen). This is a one-time copy, not live sync. Importing adds and updates; it does not delete. Snoozed, follow-up and scheduled items stay on the device that created them, so nothing is sent twice.
 
 ## Account tips
 
@@ -89,7 +109,9 @@ src/                      React UI
   components/             MailList, MessageView, Compose, Drawer, AccountSetup, Settings, WebSearch
   ai/ai.ts                multi-provider AI client and email helpers
   ai/grammar.ts           LanguageTool grammar check
-  lib/mail.ts             JS ↔ native bridge (mailMock.ts = browser demo)
+  lib/mail.ts             JS ↔ native bridge (desktopBridge.ts = Electron, mailMock.ts = browser demo)
+  lib/config.ts           config file export / import
+desktop/                  Electron app: main.cjs (window, tray), backend.cjs (API and jobs), mailclient.cjs (IMAP/SMTP)
 android/app/src/main/java/com/dextor/mail/mail/
   MailPlugin.java         Capacitor plugin exposed to JS
   MailClient.java         IMAP/SMTP: folders, messages, search, send, drafts, attachments

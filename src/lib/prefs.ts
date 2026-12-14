@@ -111,4 +111,4 @@ export function expandSnippet(text: string, cursor: number): { text: string; cur
 
 // ---------------- Backup ----------------
 
-export const LOCAL_BACKUP_KEYS = ['templates', 'prefs', 'signatures', 'snippets', 'contacts', 'pins', 'theme', 'alwaysImages', 'engine', 'automations'];
+export const LOCAL_BACKUP_KEYS = ['templates', 'prefs', 'signatures', 'snippets', 'contacts', 'pins', 'theme', 'alwaysImages', 'engine', 'automations', 'aiCats', 'autoDone'];

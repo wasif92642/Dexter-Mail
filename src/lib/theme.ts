@@ -1,4 +1,4 @@
-import { Mail, isNative } from './mail';
+import { Mail, isDesktop, isNative } from './mail';
 
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -9,7 +9,7 @@ export function isDark() {
 
 /** Keeps the Android status/navigation bar icons readable for the current theme. */
 export function syncSystemBars() {
-  if (isNative) Mail.setSystemBars({ dark: isDark() }).catch(() => {});
+  if (isNative || isDesktop) Mail.setSystemBars({ dark: isDark() }).catch(() => {});
   const meta = document.querySelector('meta[name="theme-color"]');
   meta?.setAttribute('content', isDark() ? '#0b0f19' : '#ffffff');
 }
@@ -25,6 +25,7 @@ export function initTheme() {
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   syncSystemBars();
   media.addEventListener?.('change', syncSystemBars);
+  if (isDesktop) document.documentElement.classList.add('desktop');
   if (isNative) {
     // Fallback in case the native inset injection ran before the page loaded.
     Mail.getInsets().then((i) => {

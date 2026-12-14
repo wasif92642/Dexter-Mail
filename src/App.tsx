@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
-import { Mail, isNative, type Account, type Folder, type MessageHeader, type OutgoingMessage } from './lib/mail';
+import { Mail, isDesktop, isNative, type Account, type Folder, type MessageHeader, type OutgoingMessage } from './lib/mail';
 import { Drawer, type DrawerTool } from './components/Drawer';
 import { MailList } from './components/MailList';
 import { MessageView } from './components/MessageView';
@@ -17,6 +17,8 @@ import { Briefing } from './components/Briefing';
 import { AskInbox, AttachmentsHub, Cleanup, Snoozed } from './components/Tools';
 import { Icon, type IconName } from './components/Icons';
 import { getPrefs } from './lib/prefs';
+import { roleFolder } from './lib/folders';
+import { importConfig, takeImportNote } from './lib/config';
 import { loadNotifyPrefs } from './lib/smart';
 import { runAutomations } from './lib/automations';
 import { errMsg } from './lib/util';
@@ -56,9 +58,10 @@ export default function App() {
   const [drawer, setDrawer] = useState(false);
   const [toastMsg, setToastMsg] = useState<{ msg: string; kind: 'ok' | 'err'; action?: ToastAction } | null>(null);
   const [listKey, setListKey] = useState(0);
-  const [locked, setLocked] = useState(() => getPrefs().appLock);
+  const [locked, setLocked] = useState(() => !isDesktop && getPrefs().appLock);
   const toastTimer = useRef<number>();
   const hiddenAt = useRef(0);
+  const importRef = useRef<HTMLInputElement>(null);
 
   const toast: Toast = useCallback((msg, kind = 'ok', action, ms) => {
     setToastMsg({ msg, kind, action });
@@ -106,7 +109,9 @@ export default function App() {
       const accs = await loadAccounts();
       loadFolders(accs);
       loadNotifyPrefs().catch(() => {});
-      if (isNative) {
+      const note = takeImportNote();
+      if (note) toast(note, 'ok', undefined, 6000);
+      if (isNative || isDesktop) {
         Mail.requestNotificationPermission().catch(() => {});
         const launch = await Mail.getLaunchMessage().catch(() => ({} as Awaited<ReturnType<typeof Mail.getLaunchMessage>>));
         if (launch.accountId && launch.uid) openMessageRef.current({ accountId: launch.accountId, folder: launch.folder || 'INBOX', uid: launch.uid });
@@ -147,6 +152,13 @@ export default function App() {
   const openScreenRef = useRef(openScreen); openScreenRef.current = openScreen;
   const handleShareRef = useRef(handleShare); handleShareRef.current = handleShare;
 
+  // ---------- desktop: the background check found mail ----------
+  useEffect(() => {
+    if (!isDesktop || !accounts?.length) return;
+    const sub = Mail.addListener('newMail', () => loadFolders(accounts));
+    return () => { sub.then((h) => h.remove()); };
+  }, [accounts, loadFolders]);
+
   // ---------- AI automations: on start and whenever the app comes back to the front ----------
   useEffect(() => {
     if (locked || !accounts?.length) return;
@@ -157,6 +169,23 @@ export default function App() {
     document.addEventListener('visibilitychange', run);
     return () => document.removeEventListener('visibilitychange', run);
   }, [accounts, locked, toast]);
+
+  // ---------- desktop: Escape goes back ----------
+  useEffect(() => {
+    if (!isDesktop) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (drawer) return setDrawer(false);
+      // Compose and account forms have their own close button, so a stray key never loses typed text.
+      setStack((st) => (st.length && !['compose', 'account'].includes(st[st.length - 1].kind) ? st.slice(0, -1) : st));
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [drawer]);
+
+  /** On the desktop the list stays visible, so opening another message replaces what is shown next to it. */
+  const openFromList = (s: Screen) =>
+    setStack((st) => (isDesktop && !st.some((x) => x.kind === 'compose' || x.kind === 'account') ? [s] : [...st, s]));
 
   // ---------- Android back button & lock on resume ----------
   useEffect(() => {
@@ -199,7 +228,7 @@ export default function App() {
           Mail.scheduleFollowup({ accountId: out.accountId, messageId, to: out.to, subject: out.subject, at: opts.followupAt }).catch(() => {});
         }
         if (opts.archiveOriginal && draft.origin) {
-          const target = folders[draft.origin.accountId]?.find((f) => f.role === 'archive');
+          const target = roleFolder(folders[draft.origin.accountId], 'archive');
           if (target) Mail.moveMessages({ ...draft.origin, uids: [draft.origin.uid], target: target.fullName }).catch(() => {});
         }
         refreshList();
@@ -247,7 +276,11 @@ export default function App() {
         <h1>Dexter Mail</h1>
         <p>All your email accounts, tasks and calendar in one place — with an AI assistant built in.</p>
         <button className="btn primary big" onClick={() => push({ kind: 'account' })}>Add an email account</button>
+        <button className="btn" onClick={() => importRef.current?.click()}>Import setup from a config file</button>
         <button className="btn ghost" onClick={() => push({ kind: 'settings' })}>Settings</button>
+        <input ref={importRef} type="file" accept="application/json,.json" hidden
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importConfig(f).catch((x) => toast(errMsg(x), 'err')); }} />
+        {toastMsg && <div className={`toast ${toastMsg.kind}`}><span className="grow">{toastMsg.msg}</span></div>}
         {stack.length > 0 && <div className="screen" style={{ zIndex: 30 }}>{renderScreen(stack[stack.length - 1])}</div>}
       </div>
     );
@@ -287,7 +320,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <div className="tab-pane" style={{ visibility: top ? 'hidden' : undefined }}>
+      <div className="tab-pane" style={{ visibility: top && !isDesktop ? 'hidden' : undefined }}>
         <div className="tab-body" hidden={tab !== 'mail'}>
           <MailList
             key={`${sel.accountId}|${sel.folder}|${listKey}`}
@@ -295,8 +328,8 @@ export default function App() {
             accounts={accounts}
             folders={folders}
             onMenu={() => setDrawer(true)}
-            onOpen={(item) => push({ kind: 'message', item })}
-            onOpenThread={(items) => push({ kind: 'thread', items })}
+            onOpen={(item) => openFromList({ kind: 'message', item })}
+            onOpenThread={(items) => openFromList({ kind: 'thread', items })}
             onCompose={() => compose()}
             onWebSearch={(q) => push({ kind: 'web', q })}
             onFoldersChanged={() => loadFolders(accounts)}
@@ -336,8 +369,10 @@ export default function App() {
         onRefreshFolders={() => loadFolders(accounts)}
       />
 
+      {isDesktop && !top && <div className="empty-pane"><div className="welcome-logo">D</div><p className="muted">Select an email to read it here</p></div>}
+
       {stack.map((s, i) => (
-        <div className="screen" key={i} style={{ zIndex: 20 + i, display: i === stack.length - 1 ? undefined : 'none' }}>
+        <div className="screen" key={s.kind === 'message' ? `${i}:${s.item.accountId}:${s.item.folder}:${s.item.uid}` : `${i}:${s.kind}`} style={{ zIndex: 20 + i, display: i === stack.length - 1 ? undefined : 'none' }}>
           {renderScreen(s)}
         </div>
       ))}

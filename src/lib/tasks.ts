@@ -1,6 +1,8 @@
 // To-do list. Stored in encrypted native storage (key "tasks") so notification buttons ("Done", "In 1 hour") can update it.
 import { Mail, type Address } from './mail';
 
+export { toLocalInput } from './util';
+
 export interface TaskSource { accountId: string; folder: string; uid: number; subject: string; from?: Address[] }
 export interface Task {
   id: string;
@@ -81,10 +83,4 @@ export function fmtDue(ms: number) {
   if (d.toDateString() === today.toDateString()) return `Today ${time}`;
   if (d.toDateString() === tomorrow.toDateString()) return `Tomorrow ${time}`;
   return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ` ${time}`;
-}
-
-/** Value for <input type="datetime-local"> */
-export function toLocalInput(ms: number) {
-  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
-  return d.toISOString().slice(0, 16);
 }

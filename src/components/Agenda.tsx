@@ -3,6 +3,7 @@ import { Mail, type AgendaEvent } from '../lib/mail';
 import type { Toast } from '../App';
 import { errMsg } from '../lib/util';
 import { loadTasks, onTasksChanged, updateTask, type Task } from '../lib/tasks';
+import { isDesktop } from '../lib/platform';
 import { Icon } from './Icons';
 import { Empty } from './ui';
 
@@ -34,9 +35,9 @@ export function Agenda({ toast, onMenu }: { toast: Toast; onMenu?(): void }) {
   return (
     <div className="pane">
       <header className="topbar big">
-        {onMenu && <button className="icon-btn" onClick={onMenu}><Icon name="menu" /></button>}
+        {onMenu && <button className="icon-btn" onClick={onMenu} aria-label="Menu"><Icon name="menu" /></button>}
         <div className="title">Calendar<small>Next {days} days · events & tasks</small></div>
-        <button className="icon-btn" onClick={() => Mail.addToCalendar({}).catch((e) => toast(errMsg(e), 'err'))} title="New event"><Icon name="plus" /></button>
+        <button className="icon-btn" onClick={() => Mail.addToCalendar({}).then(() => load(false)).catch((e) => toast(errMsg(e), 'err'))} title="New event"><Icon name="plus" /></button>
       </header>
       <div className="scroll">
         {denied && (
@@ -71,7 +72,7 @@ export function Agenda({ toast, onMenu }: { toast: Toast; onMenu?(): void }) {
               <div className="card list-card">
                 {!evs.length && !tks.length && <div className="muted small pad-card">Nothing scheduled 🎉</div>}
                 {evs.map((e) => (
-                  <button key={`${e.id}-${e.begin}`} className="event-row" onClick={() => Mail.openCalendarEvent({ id: e.id, begin: e.begin, end: e.end }).catch(() => {})}>
+                  <button key={`${e.id}-${e.begin}`} className="event-row" onClick={() => Mail.openCalendarEvent({ id: e.id, begin: e.begin, end: e.end }).then(() => load(false)).catch(() => {})}>
                     <span className="event-bar" style={{ background: e.color }} />
                     <span className="event-time">{e.allDay ? 'All day' : <>{t(e.begin)}<small>{t(e.end)}</small></>}</span>
                     <span className="grow ellipsis"><b>{e.title}</b>{(e.location || e.calendar) && <small className="muted block ellipsis">{e.location || e.calendar}</small>}</span>
@@ -82,6 +83,7 @@ export function Agenda({ toast, onMenu }: { toast: Toast; onMenu?(): void }) {
             </div>
           );
         })}
+        {isDesktop && <p className="muted small pad-s">On the computer this shows tasks and the events you add in Dexter Mail.</p>}
         {events !== null && events.length === 0 && tasks.length === 0 && !denied && <Empty icon="calendar" title="A clear schedule" text="No events or tasks in the next two weeks." />}
         {events !== null && <button className="link pad-s" onClick={() => setDays((n) => n + 14)}>Show more days</button>}
         <div style={{ height: 100 }} />

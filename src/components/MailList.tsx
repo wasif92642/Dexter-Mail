@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Mail, accountLabel, fmtAddr, type Account, type Folder } from '../lib/mail';
+import { Mail, accountLabel, fmtAddr, isDesktop, type Account, type Folder } from '../lib/mail';
+import { roleFolder } from '../lib/folders';
 import type { Item, Selection, Toast } from '../App';
 import { avatarColor, errMsg, fmtDate, initials } from '../lib/util';
 import { getPrefs, learnContacts, type SwipeAction } from '../lib/prefs';
@@ -101,6 +102,14 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
 
   useEffect(() => { load(true); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
+  const reload = useRef(load);
+  reload.current = load;
+  useEffect(() => {
+    if (!isDesktop) return;
+    const sub = Mail.addListener('newMail', () => reload.current(true));
+    return () => { sub.then((h) => h.remove()); };
+  }, []);
+
   async function runSearch(q: string) {
     if (!q.trim()) { setResults(null); return; }
     setLoading(true);
@@ -154,7 +163,7 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
         else if (action === 'flag') await Mail.setFlags({ accountId, folder, uids, flagged: flagTo });
         else if (action === 'delete') await Mail.deleteMessages({ accountId, folder, uids });
         else {
-          const target = folders[accountId]?.find((f) => f.role === action);
+          const target = roleFolder(folders[accountId], action);
           if (!target) throw new Error(`No ${action} folder found for this account`);
           await Mail.moveMessages({ accountId, folder, uids, target: target.fullName });
         }
@@ -445,7 +454,7 @@ function SwipeRow({ onLongPress, onClick, onSwipe, left, right, children, classN
       <div className={className}
         style={{ transform: offset ? `translateX(${offset}px)` : undefined, transition: start.current ? 'none' : 'transform .18s ease-out' }}
         onTouchStart={onStart} onTouchMove={onMove} onTouchEnd={onEnd}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={(e) => { e.preventDefault(); if (isDesktop) onLongPress(); }}
         onClick={() => { if (!fired.current) onClick(); }}>
         {children}
       </div>

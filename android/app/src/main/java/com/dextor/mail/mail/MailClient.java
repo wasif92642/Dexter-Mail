@@ -181,9 +181,8 @@ public final class MailClient {
 
     // ================= Folders =================
 
-    static String role(Folder f) throws MessagingException {
-        String full = f.getFullName();
-        if ("INBOX".equalsIgnoreCase(full)) return "inbox";
+    /** The role the server itself marked on a folder (RFC 6154), or null. */
+    static String markedRole(Folder f) throws MessagingException {
         if (f instanceof IMAPFolder) {
             String[] attrs = ((IMAPFolder) f).getAttributes();
             if (attrs != null) for (String at : attrs) {
@@ -198,6 +197,13 @@ public final class MailClient {
                 }
             }
         }
+        return null;
+    }
+
+    static String role(Folder f) throws MessagingException {
+        if ("INBOX".equalsIgnoreCase(f.getFullName())) return "inbox";
+        String marked = markedRole(f);
+        if (marked != null) return marked;
         String n = f.getName().toLowerCase(Locale.ROOT);
         if (n.matches("sent|sent items|sent mail|sent messages|gesendet|enviados|envoyés")) return "sent";
         if (n.matches("drafts?|entwürfe|borradores|brouillons")) return "drafts";
@@ -225,6 +231,7 @@ public final class MailClient {
                 o.put("fullName", full);
                 o.put("name", "INBOX".equalsIgnoreCase(full) ? "Inbox" : f.getName());
                 o.put("role", role(f));
+                o.put("special", markedRole(f) != null);
                 o.put("depth", depth);
                 o.put("selectable", sel);
                 int unread = 0, total = 0;
@@ -240,12 +247,28 @@ public final class MailClient {
         });
     }
 
-    /** Finds the folder with a given role (sent, trash, …) or null. */
+    /**
+     * Finds the folder with a given role (sent, trash, …) or null. Servers often have several (Sent, Sent Items…):
+     * the server-marked one wins, then the one holding the most mail, then the least nested. Same order as lib/folders.ts.
+     */
     static Folder folderByRole(Store s, String wanted) throws MessagingException {
+        List<Folder> found = new ArrayList<>();
         for (Folder f : s.getDefaultFolder().list("*")) {
-            if (selectable(f) && wanted.equals(role(f))) return f;
+            if (selectable(f) && wanted.equals(role(f))) found.add(f);
         }
-        return null;
+        if (found.size() < 2) return found.isEmpty() ? null : found.get(0);
+        Folder best = null;
+        long bestScore = -1;
+        for (Folder f : found) {
+            int count = 0;
+            try { count = Math.max(0, f.getMessageCount()); } catch (MessagingException ignored) {}
+            char sep = f.getSeparator();
+            int depth = 0;
+            for (char c : f.getFullName().toCharArray()) if (c == sep) depth++;
+            long score = (markedRole(f) != null ? 1L << 62 : 0) + ((long) count << 16) + (0xFFFF - depth);
+            if (score > bestScore) { best = f; bestScore = score; }
+        }
+        return best;
     }
 
     public static void createFolder(Context ctx, String accountId, String name) throws Exception {

@@ -867,6 +867,83 @@ public class MailPlugin extends Plugin {
         call.resolve(r);
     }
 
+    // ================= Setup transfer (config file) =================
+
+    private static String b64(byte[] b) { return Base64.encodeToString(b, Base64.NO_WRAP); }
+
+    /** Adds the accounts (with passwords) to the settings from the web layer and encrypts everything. */
+    @PluginMethod
+    public void sealConfig(PluginCall call) {
+        bg(call, () -> {
+            JSONObject payload = new JSONObject(call.getString("payload", "{}"));
+            JSONArray accounts = new JSONArray();
+            for (JSONObject a : AccountStore.accounts(ctx())) accounts.put(a);
+            payload.put("accounts", accounts);
+            byte[] salt = ConfigVault.random(16), iv = ConfigVault.random(12);
+            byte[] data = ConfigVault.seal(call.getString("passphrase"), salt, iv, payload.toString().getBytes(StandardCharsets.UTF_8));
+            JSONObject file = new JSONObject();
+            file.put("app", "Dexter Mail");
+            file.put("kind", "config");
+            file.put("format", 1);
+            file.put("iterations", ConfigVault.ITERATIONS);
+            file.put("salt", b64(salt));
+            file.put("iv", b64(iv));
+            file.put("data", b64(data));
+            return obj("data", file.toString());
+        });
+    }
+
+    /** Decrypts a config file, stores its accounts and returns the remaining settings. */
+    @PluginMethod
+    public void openConfig(PluginCall call) {
+        bg(call, () -> {
+            JSONObject file = new JSONObject(call.getString("data", "{}"));
+            if (file.optInt("format") != 1) throw new Exception("This config file needs a newer version of Dexter Mail");
+            byte[] plain;
+            try {
+                plain = ConfigVault.open(call.getString("passphrase"), file.getInt("iterations"),
+                        Base64.decode(file.getString("salt"), Base64.DEFAULT), Base64.decode(file.getString("iv"), Base64.DEFAULT),
+                        Base64.decode(file.getString("data"), Base64.DEFAULT));
+            } catch (java.security.GeneralSecurityException e) {
+                throw new Exception("Wrong password, or the file is damaged");
+            }
+            JSONObject payload = new JSONObject(new String(plain, StandardCharsets.UTF_8));
+            JSONArray incoming = payload.optJSONArray("accounts");
+            payload.remove("accounts");
+            int added = 0, updated = 0;
+            JSONObject idMap = new JSONObject();
+            for (int i = 0; incoming != null && i < incoming.length(); i++) {
+                JSONObject a = incoming.getJSONObject(i);
+                JSONObject existing = AccountStore.account(ctx(), a.optString("id"));
+                if (existing == null) {
+                    for (JSONObject x : AccountStore.accounts(ctx())) {
+                        if (x.optString("email").equalsIgnoreCase(a.optString("email"))
+                                && x.optString("imapHost").equalsIgnoreCase(a.optString("imapHost"))) { existing = x; break; }
+                    }
+                    if (existing != null) {
+                        idMap.put(a.optString("id"), existing.optString("id"));
+                        a.put("id", existing.optString("id"));
+                    }
+                }
+                if (existing == null) added++;
+                else {
+                    updated++;
+                    if (a.optString("password").isEmpty()) a.put("password", existing.optString("password"));
+                }
+                AccountStore.saveAccount(ctx(), a);
+                MailClient.dropStore(a.optString("id"));
+            }
+            SyncWorker.apply(ctx());
+            JSObject counts = new JSObject();
+            counts.put("added", added);
+            counts.put("updated", updated);
+            JSObject r = obj("payload", payload.toString());
+            r.put("accounts", counts);
+            r.put("idMap", idMap);
+            return r;
+        });
+    }
+
     // ================= Secure storage (AI keys, tasks, rules …) =================
 
     @PluginMethod

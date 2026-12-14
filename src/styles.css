@@ -502,3 +502,36 @@ html.kb .ai-bar { padding-bottom: 8px; }
 .command input { background: none; border: 0; padding: 10px 6px; flex: 1; min-width: 0; }
 .command input:focus { background: none; }
 .command-result { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 8px; }
+
+/* ---------- Dialogs ---------- */
+.dialog-wrap { z-index: 120; }
+.dialog { padding: 8px 16px calc(var(--bottom) + 16px); }
+.dialog h3 { margin: 4px 0 8px; }
+.dialog p { margin: 0 0 10px; }
+
+/* ---------- Desktop (Electron): sidebar, list and reading pane ---------- */
+.empty-pane { display: none; }
+html.desktop { --side-w: 260px; --list-w: 400px; --nav-h: 64px; }
+html.desktop ::-webkit-scrollbar { width: 10px; height: 10px; }
+html.desktop ::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+html.desktop .chips { flex-wrap: wrap; overflow: visible; }
+html.desktop .row:hover, html.desktop .nav-item:hover, html.desktop .link-row:hover, html.desktop .menu button:hover { background: var(--surface-2); }
+html.desktop .row.selected:hover, html.desktop .nav-item.active:hover { background: var(--accent-soft); }
+html.desktop .icon-btn:hover { background: var(--surface-3); }
+html.desktop .btn:hover { filter: brightness(.96); }
+html.desktop .sheet-wrap { align-items: center; justify-content: center; }
+html.desktop .sheet { width: min(520px, 92vw); border-radius: 22px; }
+html.desktop .toast { left: auto; width: min(440px, 92vw); right: 20px; bottom: 20px; }
+
+@media (min-width: 900px) {
+  html.desktop .drawer { transform: none; width: var(--side-w); border-radius: 0; box-shadow: 1px 0 0 var(--line); }
+  html.desktop .scrim { display: none; }
+  html.desktop .app { left: var(--side-w); }
+  html.desktop .tab-pane { right: auto; width: var(--list-w); border-right: 1px solid var(--line); }
+  html.desktop .screen { left: var(--list-w); }
+  html.desktop .screen-inner > * { width: 100%; max-width: 860px; margin-left: auto; margin-right: auto; }
+  html.desktop .screen-inner > .topbar { max-width: none; }
+  html.desktop .screen-inner > .scroll, html.desktop .screen-inner > .msg-scroll, html.desktop .screen-inner > .form-scroll, html.desktop .screen-inner > .compose-scroll { max-width: none; padding-left: max(0px, calc((100% - 860px) / 2)); padding-right: max(0px, calc((100% - 860px) / 2)); }
+  html.desktop .empty-pane { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; position: absolute; top: 0; bottom: 0; right: 0; left: var(--list-w); }
+  html.desktop [aria-label="Menu"] { display: none; }
+}

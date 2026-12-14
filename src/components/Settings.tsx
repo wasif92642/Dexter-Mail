@@ -4,7 +4,9 @@ import { Mail, accountLabel, type Account, type SyncSettings } from '../lib/mail
 import type { Toast } from '../App';
 import { PROVIDERS, chat, loadAiConfig, modelFor, saveAiConfig, type AiConfig, type ProviderId } from '../ai/ai';
 import { errMsg } from '../lib/util';
-import { LOCAL_BACKUP_KEYS, getPrefs, savePrefs, type Prefs, type SwipeAction } from '../lib/prefs';
+import { exportConfig, importConfig } from '../lib/config';
+import { device, isDesktop } from '../lib/platform';
+import { getPrefs, savePrefs, type Prefs, type SwipeAction } from '../lib/prefs';
 import { applyTheme } from '../lib/theme';
 import { Icon, type IconName } from './Icons';
 import { Header, Section, Toggle } from './ui';
@@ -66,40 +68,13 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
     updPrefs({ appLock: v });
   }
 
-  async function exportBackup() {
-    const local: Record<string, string | null> = {};
-    LOCAL_BACKUP_KEYS.forEach((k) => { local[k] = localStorage.getItem(k); });
-    const secure: Record<string, string | null> = {};
-    for (const k of ['tasks', 'rules', 'notify_prefs']) secure[k] = (await Mail.secureGet({ key: k })).value;
-    const aiCfg = await loadAiConfig();
-    const backup = {
-      app: 'Dexter Mail', version: 3, created: new Date().toISOString(),
-      accounts: accounts.map(({ password: _p, ...a }) => a),
-      ai: { ...aiCfg, keys: {} }, // keys are never exported
-      local, secure,
-    };
-    await Mail.shareFile({ name: `dexter-backup-${new Date().toISOString().slice(0, 10)}.json`, text: JSON.stringify(backup, null, 2) });
+  async function doExport() {
+    try { if (await exportConfig()) toast('Config file created'); } catch (e) { toast(errMsg(e), 'err'); }
   }
 
-  async function importBackup(f?: File) {
+  async function doImport(f?: File) {
     if (!f) return;
-    try {
-      const b = JSON.parse(await f.text());
-      if (b.app !== 'Dexter Mail') throw new Error('Not a Dexter Mail backup file');
-      Object.entries(b.local || {}).forEach(([k, v]) => { if (typeof v === 'string') localStorage.setItem(k, v); });
-      for (const [k, v] of Object.entries(b.secure || {})) if (typeof v === 'string') await Mail.secureSet({ key: k, value: v });
-      const cur = await loadAiConfig();
-      if (b.ai) await saveAiConfig({ ...cur, ...b.ai, keys: cur.keys });
-      let added = 0;
-      for (const a of (b.accounts || []) as Account[]) {
-        if (accounts.some((x) => x.email === a.email)) continue;
-        await Mail.saveAccount({ account: { ...a, password: '' }, test: false });
-        added++;
-      }
-      onAccountsChanged();
-      toast(added ? `Restored. Enter the password for ${added} restored account${added > 1 ? 's' : ''} (tap the account).` : 'Backup restored');
-      setPrefs(getPrefs());
-    } catch (e) { toast(errMsg(e), 'err'); }
+    try { await importConfig(f); } catch (e) { toast(errMsg(e), 'err'); }
   }
 
   const prov = ai ? PROVIDERS.find((p) => p.id === ai.provider)! : null;
@@ -171,7 +146,7 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
               <input value={ai.tone} onChange={(e) => updAi({ tone: e.target.value })} />
               <Toggle label="AI typing suggestions while composing" checked={ai.autoSuggest} onChange={(v) => updAi({ autoSuggest: v })} />
               <button className="btn block" disabled={testing} onClick={testAi}>{testing ? 'Testing…' : 'Test connection'}</button>
-              <p className="muted small">Keys are stored encrypted on this phone and only sent to the provider you choose.</p>
+              <p className="muted small">Keys are stored encrypted on this {device} and only sent to the provider you choose.</p>
             </div>
           )}
         </Section>
@@ -205,7 +180,7 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
 
         <Section title="Security & privacy" icon="lock">
           <div className="pad-card">
-            <Toggle label="App lock" hint="Fingerprint / face / PIN when opening the app" checked={prefs.appLock} onChange={toggleLock} />
+            {!isDesktop && <Toggle label="App lock" hint="Fingerprint / face / PIN when opening the app" checked={prefs.appLock} onChange={toggleLock} />}
             <Toggle label="Always load remote images" hint="Off = images are blocked until you tap “Show” (stops tracking pixels)" checked={images}
               onChange={(v) => { setImages(v); localStorage.setItem('alwaysImages', v ? '1' : '0'); }} />
           </div>
@@ -221,13 +196,13 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
           </div>
         </Section>
 
-        <Section title="Backup" icon="download">
-          {link('download', 'Export settings', 'Accounts (without passwords), templates, rules, tasks, preferences', exportBackup)}
-          {link('upload', 'Restore from backup', 'Pick a dexter-backup .json file', () => importRef.current?.click())}
-          <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => { importBackup(e.target.files?.[0]); e.target.value = ''; }} />
+        <Section title="Move setup between devices" icon="download">
+          {link('download', 'Export config file', 'Accounts with passwords, AI keys, rules, tasks, templates and preferences, password protected', doExport)}
+          {link('upload', 'Import config file', 'From this app on any phone or computer', () => importRef.current?.click())}
+          <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => { doImport(e.target.files?.[0]); e.target.value = ''; }} />
         </Section>
 
-        <p className="muted small center">Dexter Mail 1.2 · personal build</p>
+        <p className="muted small center">Dexter Mail 1.4 · personal build</p>
         <div style={{ height: 40 }} />
       </div>
     </div>

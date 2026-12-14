@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { Browser } from '@capacitor/browser';
+import { askText } from '../lib/dialog';
+import { organizeFolders, roleFolder } from '../lib/folders';
 import { Mail, accountLabel, fmtAddr, fmtAddrFull, type Account, type Attachment, type Folder, type MessageBody } from '../lib/mail';
 import { findCode, learnContacts } from '../lib/prefs';
 import type { Item, Toast } from '../App';
@@ -10,7 +12,6 @@ import { aiReady, extractEvent, extractTasks, loadAiConfig, smartReplies, summar
 import { cacheMessage, getCachedMessage, isPinned, isVip, pinKey, togglePin, unsubscribe as doUnsubscribe } from '../lib/smart';
 import { buildReply, fmtRange, parseIcs, type PartStat } from '../lib/ics';
 import { addTask, duePresets, fmtDue } from '../lib/tasks';
-import { sortFolders } from './Drawer';
 import { Icon } from './Icons';
 import { TimeSheet } from './SnoozeSheet';
 import { AiDots, Sheet } from './ui';
@@ -98,7 +99,7 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
     try { await fn(); toast(ok); onChanged(); if (close) onBack(); } catch (e) { toast(errMsg(e), 'err'); }
   }
   const base = { accountId: item.accountId, folder: item.folder, uids: [item.uid] };
-  const roleFolder = (r: Folder['role']) => folders.find((f) => f.role === r)?.fullName;
+  const roleName = (r: Folder['role']) => roleFolder(folders, r)?.fullName;
   const origin = { accountId: item.accountId, folder: item.folder, uid: item.uid };
 
   function reply(mode: 'reply' | 'all' | 'forward', prefill = '') {
@@ -227,7 +228,7 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
         <button className="icon-btn" onClick={onBack}><Icon name="back" /></button>
         <div className="grow" />
         <button className="icon-btn" title="Archive" onClick={() => {
-          const t = roleFolder('archive');
+          const t = roleName('archive');
           if (!t) return toast('No archive folder for this account', 'err');
           act(() => Mail.moveMessages({ ...base, target: t }), 'Archived');
         }}><Icon name="archive" /></button>
@@ -244,7 +245,7 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
             <button onClick={aiFindTasks}><Icon name="sparkle" size={18} /> AI: find to-dos</button>
             <button onClick={aiEvent}><Icon name="calendar" size={18} /> AI: create calendar event</button>
             <button onClick={() => runAi('Summary', () => summarize(plain))}><Icon name="sparkle" size={18} /> AI summary</button>
-            <button onClick={() => { const lang = prompt('Translate to which language?', 'English'); if (lang) runAi(`Translation (${lang})`, () => translate(plain.slice(0, 8000), lang)); }}>
+            <button onClick={async () => { const lang = await askText('Translate to which language?', { value: 'English' }); if (lang) runAi(`Translation (${lang})`, () => translate(plain.slice(0, 8000), lang)); }}>
               <Icon name="globe" size={18} /> AI translate
             </button>
             <div className="menu-sep" />
@@ -257,7 +258,7 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
             <button onClick={() => { setMenu(false); act(() => Mail.setFlags({ ...base, seen: false }), 'Marked unread'); }}><Icon name="mail" size={18} /> Mark unread</button>
             <button onClick={() => { setMenu(false); setSheet('move'); }}><Icon name="move" size={18} /> Move to…</button>
             <button onClick={() => {
-              const t = roleFolder('junk');
+              const t = roleName('junk');
               setMenu(false);
               if (!t) return toast('No junk folder found', 'err');
               act(() => Mail.moveMessages({ ...base, target: t }), 'Moved to Junk');
@@ -390,10 +391,10 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
 
       {sheet === 'move' && (
         <Sheet title="Move to folder" onClose={() => setSheet('')}>
-          {sortFolders(folders).filter((f) => f.selectable && f.fullName !== item.folder).map((f) => (
-            <button key={f.fullName} className="nav-item" style={{ paddingLeft: 16 + f.depth * 16 }}
-              onClick={() => { setSheet(''); act(() => Mail.moveMessages({ ...base, target: f.fullName }), `Moved to ${f.name}`); }}>
-              <Icon name="folder" size={18} /> {f.name}
+          {Object.values(organizeFolders(folders)).flat().filter(({ folder: f }) => f.selectable && f.fullName !== item.folder).map(({ folder: f, label, depth }) => (
+            <button key={f.fullName} className="nav-item" style={{ paddingLeft: 16 + depth * 16 }}
+              onClick={() => { setSheet(''); act(() => Mail.moveMessages({ ...base, target: f.fullName }), `Moved to ${label}`); }}>
+              <Icon name="folder" size={18} /> {label}
             </button>
           ))}
         </Sheet>

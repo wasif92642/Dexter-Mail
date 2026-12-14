@@ -1,0 +1,63 @@
+{
+  "name": "dexter-mail-desktop",
+  "private": true,
+  "version": "1.4.0",
+  "description": "Dexter Mail for the desktop",
+  "author": "Dexter Mail",
+  "license": "MIT",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "npm --prefix .. run build && electron .",
+    "test": "node --test --test-force-exit test/desktop.test.cjs",
+    "dist": "npm --prefix .. run build && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.dextor.mail.desktop",
+    "productName": "Dexter Mail",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "*.cjs",
+      "assets/**",
+      {
+        "from": "../dist",
+        "to": "web"
+      }
+    ],
+    "protocols": [
+      {
+        "name": "Email link",
+        "schemes": [
+          "mailto"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "DexterMail-portable-${version}.exe"
+    }
+  },
+  "dependencies": {
+    "imapflow": "^2.12.4",
+    "libmime": "^5.6.5",
+    "nodemailer": "^10.6.7"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "hoodiecrow-imap": "^3.3.1",
+    "playwright-core": "^1.66.0",
+    "smtp-server": "^3.21.12"
+  }
+}
