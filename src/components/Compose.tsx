@@ -8,7 +8,8 @@ import { askText } from '../lib/dialog';
 import { device } from '../lib/platform';
 import { errMsg, escapeHtml, fileToBase64, fmtSize } from '../lib/util';
 import { markdownToHtml, markdownToText } from '../lib/smart';
-import { aiReady, fixGrammar, loadAiConfig, rewrite, suggestContinuation, writeEmail, type AiConfig } from '../ai/ai';
+import { AI_OFF, aiAllows, aiReady, fixGrammar, rewrite, suggestContinuation, writeEmail } from '../ai/ai';
+import { useAiConfig } from '../ai/useAiConfig';
 import { applyFix, checkGrammar, type GrammarIssue } from '../ai/grammar';
 import { Icon } from './Icons';
 import { TimeSheet } from './SnoozeSheet';
@@ -58,7 +59,7 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
   const [templates, setTemplates] = useState<Template[]>(getTemplates);
   const [signatures] = useState<Signature[]>(getSignatures);
   const [sending, setSending] = useState(false);
-  const [aiCfg, setAiCfg] = useState<AiConfig | null>(null);
+  const aiCfg = useAiConfig();
   const [aiBusy, setAiBusy] = useState('');
   const [undo, setUndo] = useState<string | null>(null);
   const [suggestion, setSuggestion] = useState('');
@@ -73,11 +74,20 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
   const suggestAbort = useRef<AbortController>();
   const fileInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { loadAiConfig().then(setAiCfg); }, []);
-
   const set = (k: keyof Draft) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setD((x) => ({ ...x, [k]: e.target.value }));
   const ready = aiReady(aiCfg);
   const account = accounts.find((a) => a.id === d.accountId);
+  // Replying or forwarding also exposes the original's account, whatever "From" is set to.
+  const aiOff = [d.accountId, d.origin?.accountId, d.forwardFrom?.accountId].some((id) => id && !aiAllows(aiCfg, id));
+
+  useEffect(() => {
+    if (!aiOff) return;
+    window.clearTimeout(suggestTimer.current);
+    suggestAbort.current?.abort();
+    setSuggestion('');
+    setWriteOpen(false);
+    setToolsOpen(false);
+  }, [aiOff]);
 
   // ---------- Typing: snippets + AI suggestions ----------
   function onBodyChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
@@ -93,7 +103,7 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
     setIssues(null);
     window.clearTimeout(suggestTimer.current);
     suggestAbort.current?.abort();
-    if (!ready || !aiCfg?.autoSuggest) return;
+    if (!ready || aiOff || !aiCfg?.autoSuggest) return;
     suggestTimer.current = window.setTimeout(async () => {
       const before = v.slice(0, el.selectionStart);
       if (el.selectionStart !== el.selectionEnd || before.trim().length < 12 || /\n\s*$/.test(before)) return;
@@ -189,6 +199,7 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
 
   // ---------- AI ----------
   async function aiTransform(label: string, fn: (t: string) => Promise<string>) {
+    if (aiOff) return toast(AI_OFF, 'err');
     if (!ready) return toast('Add an AI provider key in Settings → AI', 'err');
     const el = body.current!;
     const hasSel = el.selectionStart !== el.selectionEnd;
@@ -205,6 +216,7 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
   }
 
   async function aiWrite() {
+    if (aiOff) return toast(AI_OFF, 'err');
     if (!ready) return toast('Add an AI provider key in Settings → AI', 'err');
     if (!instruction.trim()) return;
     setAiBusy('Writing');
@@ -456,10 +468,16 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
           <button className="fmt" onClick={insertAvailability} title="Insert my availability"><Icon name="calendar" size={18} /></button>
         </div>
         <div className="ai-tools">
-          <button className="chip ai" onClick={() => setWriteOpen((w) => !w)}><Icon name="sparkle" size={14} /> {d.replyContext ? 'AI reply' : 'AI write'}</button>
-          <button className="chip ai" onClick={() => aiTransform('Fixing grammar', fixGrammar)}><Icon name="check" size={14} /> Fix grammar</button>
+          {!aiOff && (
+            <>
+              <button className="chip ai" onClick={() => setWriteOpen((w) => !w)}><Icon name="sparkle" size={14} /> {d.replyContext ? 'AI reply' : 'AI write'}</button>
+              <button className="chip ai" onClick={() => aiTransform('Fixing grammar', fixGrammar)}><Icon name="check" size={14} /> Fix grammar</button>
+            </>
+          )}
           <button className="chip" onClick={runGrammarCheck}><Icon name="spell" size={14} /> Spell check</button>
-          <button className="chip" onClick={() => setToolsOpen((t) => !t)}>More ▾</button>
+          {aiOff
+            ? <button className="chip" onClick={() => toast(AI_OFF)}>AI off for this account</button>
+            : <button className="chip" onClick={() => setToolsOpen((t) => !t)}>More ▾</button>}
         </div>
         {toolsOpen && (
           <div className="ai-tools wrap">

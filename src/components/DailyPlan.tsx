@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Item, Toast } from '../App';
-import { aiReady, loadAiConfig } from '../ai/ai';
+import { aiAllows, aiReady, loadAiConfig } from '../ai/ai';
+import { useAiConfig } from '../ai/useAiConfig';
 import { buildPlan, draftReply, getPlan, hasDraft, onPlanChanged, savePlan, type Plan, type PlanTask, type Priority } from '../lib/automations';
 import { Mail, fmtAddr, type Account } from '../lib/mail';
 import { addTask, fmtDue, updateTask } from '../lib/tasks';
@@ -21,6 +22,7 @@ export function DailyPlan({ accounts, onOpen, onChanged, toast }: Props) {
   const [busy, setBusy] = useState(false);
   const [drafting, setDrafting] = useState('');
   const [showSkip, setShowSkip] = useState(false);
+  const aiCfg = useAiConfig();
 
   useEffect(() => onPlanChanged(() => setPlan(getPlan())), []);
 
@@ -115,7 +117,7 @@ export function DailyPlan({ accounts, onOpen, onChanged, toast }: Props) {
                             {!t.done && (
                               <div className="plan-actions">
                                 {t.mail && <button className="chip sm" onClick={() => onOpen(t.mail!)}><Icon name="mail" size={13} /> Open email</button>}
-                                {t.mail && !hasDraft(t.mail) && <button className="chip sm ai" disabled={!!drafting} onClick={() => draft(t)}><Icon name="sparkle" size={13} /> {drafting === t.id ? 'Writing…' : 'Draft reply'}</button>}
+                                {t.mail && !hasDraft(t.mail) && aiAllows(aiCfg, t.mail.accountId) && <button className="chip sm ai" disabled={!!drafting} onClick={() => draft(t)}><Icon name="sparkle" size={13} /> {drafting === t.id ? 'Writing…' : 'Draft reply'}</button>}
                                 {!t.taskId && <button className="chip sm" onClick={() => keep(t)}><Icon name="plus" size={13} /> Save task</button>}
                               </div>
                             )}

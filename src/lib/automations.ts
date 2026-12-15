@@ -1,5 +1,5 @@
 // AI automations and the daily plan. They run while the app is open and never send, delete or move mail.
-import { aiReady, classifyEmails, dailyDigest, extractTasks, loadAiConfig, writeEmail } from '../ai/ai';
+import { AI_OFF, aiAllows, aiReady, classifyEmails, dailyDigest, extractTasks, loadAiConfig, writeEmail } from '../ai/ai';
 import type { Item } from '../App';
 import { Mail, fmtAddr, type Account } from './mail';
 import { categorize, hasAiCategory, needsReply, setAiCategory, type Category } from './smart';
@@ -56,6 +56,7 @@ const bodyText = async (m: Item) => {
 
 /** Writes a reply and saves it to the server's Drafts folder for review. */
 export async function draftReply(m: Item, account?: Account) {
+  if (!aiAllows(await loadAiConfig(), m.accountId)) throw new Error(AI_OFF);
   const { b, text } = await bodyText(m);
   const r = await writeEmail('Write a helpful, concise reply. Answer questions if the answer is obvious; otherwise acknowledge and say I will get back with details. Use [placeholders] for unknown facts.', text);
   const body = r.body + (account?.signature ? `\n\n${account.signature}` : '');
@@ -85,13 +86,20 @@ export function savePlan(p: Plan) {
   listeners.forEach((f) => f());
 }
 
+/** Drops the stored plan, for when the accounts AI may read change. */
+export function clearPlan() {
+  try { localStorage.removeItem('dailyPlan'); } catch { /* storage unavailable */ }
+  listeners.forEach((f) => f());
+}
+
 let building: Promise<Plan> | null = null;
 export function buildPlan(accounts: Account[]): Promise<Plan> {
   return (building ??= makePlan(accounts).finally(() => { building = null; }));
 }
 
 async function makePlan(accounts: Account[]): Promise<Plan> {
-  const inbox = await fetchInbox(accounts);
+  const cfg = await loadAiConfig();
+  const inbox = await fetchInbox(accounts.filter((a) => aiAllows(cfg, a.id)));
   const acc = (id: string) => accounts.find((a) => a.id === id);
   const mails = inbox
     .filter((m) => (!m.seen && Date.now() - m.date < 36 * 3_600_000) || needsReply(m, acc(m.accountId)))
@@ -107,7 +115,7 @@ async function makePlan(accounts: Account[]): Promise<Plan> {
   }
 
   const endToday = new Date(); endToday.setHours(23, 59, 59);
-  const open = (await loadTasks(true)).filter((t) => !t.done && (!t.due || t.due <= endToday.getTime())).slice(0, 12);
+  const open = (await loadTasks(true)).filter((t) => !t.done && (!t.due || t.due <= endToday.getTime()) && (!t.source || aiAllows(cfg, t.source.accountId))).slice(0, 12);
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const end = new Date(start); end.setDate(end.getDate() + 1);
   const events = await Mail.getAgenda({ from: Date.now(), to: end.getTime(), ask: false }).then((r) => r.events).catch(() => []);
@@ -152,13 +160,15 @@ export async function runAutomations(accounts: Account[], force = false): Promis
   const a = getAutomations();
   if (running || !accounts.length || !Object.values(a).some(Boolean)) return '';
   if (!force && Date.now() - lastRun < 10 * 60_000) return '';
-  if (!aiReady(await loadAiConfig())) return '';
+  const cfg = await loadAiConfig();
+  const use = accounts.filter((x) => aiAllows(cfg, x.id));
+  if (!aiReady(cfg) || !use.length) return '';
   running = true;
   lastRun = Date.now();
   const report: string[] = [];
   try {
-    const inbox = await fetchInbox(accounts);
-    const acc = (id: string) => accounts.find((x) => x.id === id);
+    const inbox = await fetchInbox(use);
+    const acc = (id: string) => use.find((x) => x.id === id);
     const recent = inbox.filter((m) => Date.now() - m.date < 48 * 3_600_000);
 
     if (a.autoSort) {
@@ -202,7 +212,7 @@ export async function runAutomations(accounts: Account[], force = false): Promis
     }
 
     if (a.autoPlan && !getPlan()) {
-      await buildPlan(accounts);
+      await buildPlan(use);
       report.push('today’s plan ready');
     }
   } catch (e) {

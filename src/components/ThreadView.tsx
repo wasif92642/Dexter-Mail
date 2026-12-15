@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Mail, fmtAddr } from '../lib/mail';
 import type { Item, Toast } from '../App';
 import { avatarColor, errMsg, fmtDate, htmlToText, initials } from '../lib/util';
-import { summarizeThread } from '../ai/ai';
+import { AI_OFF, aiAllows, loadAiConfig, summarizeThread } from '../ai/ai';
+import { useAiConfig } from '../ai/useAiConfig';
 import { Icon } from './Icons';
 import { AiDots, Header } from './ui';
 
@@ -10,13 +11,18 @@ export function ThreadView({ items, onBack, onOpen, toast }: { items: Item[]; on
   const [summary, setSummary] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sorted = [...items].sort((a, b) => a.date - b.date);
+  const aiCfg = useAiConfig();
+  const aiOn = sorted.some((m) => aiAllows(aiCfg, m.accountId));
 
   async function summarize() {
     setBusy(true);
     setSummary('');
     try {
       const bodies = [];
-      for (const m of sorted.slice(-10)) {
+      const cfg = await loadAiConfig();
+      const readable = sorted.filter((m) => aiAllows(cfg, m.accountId));
+      if (!readable.length) throw new Error(AI_OFF);
+      for (const m of readable.slice(-10)) {
         const b = await Mail.getMessage({ accountId: m.accountId, folder: m.folder, uid: m.uid });
         bodies.push({ from: fmtAddr(b.from[0]), date: new Date(b.date).toLocaleString(), text: b.text || htmlToText(b.html || '') });
       }
@@ -27,7 +33,7 @@ export function ThreadView({ items, onBack, onOpen, toast }: { items: Item[]; on
   return (
     <div className="screen-inner">
       <Header title={items[0].subject || '(no subject)'} sub={`${items.length} messages in this conversation`} onBack={onBack}>
-        <button className="icon-btn" onClick={summarize} title="Summarize"><Icon name="sparkle" /></button>
+        {aiOn && <button className="icon-btn" onClick={summarize} title="Summarize"><Icon name="sparkle" /></button>}
       </Header>
       <div className="scroll">
         {summary !== null && (

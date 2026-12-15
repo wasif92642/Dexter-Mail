@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Mail, accountLabel, fmtAddr, type Account, type AgendaEvent } from '../lib/mail';
 import type { Item, Toast } from '../App';
 import { avatarColor, errMsg, fmtDate, initials } from '../lib/util';
-import { aiReady, loadAiConfig } from '../ai/ai';
+import { AI_OFF, aiAllows, aiReady, loadAiConfig } from '../ai/ai';
+import { useAiConfig } from '../ai/useAiConfig';
 import { draftReply, fetchInbox, getAutomations, hasDraft, runAutomations, saveAutomations, type Automations } from '../lib/automations';
 import { needsReply } from '../lib/smart';
 import { fmtDue, loadTasks, type Task } from '../lib/tasks';
@@ -30,6 +31,8 @@ export function Briefing({ accounts, onOpen, onGo, onScreen, toast, onMenu, onCo
   const [auto, setAuto] = useState<Automations>(getAutomations);
   const [running, setRunning] = useState(false);
   const [drafting, setDrafting] = useState('');
+  const aiCfg = useAiConfig();
+  const aiAccounts = accounts.filter((a) => aiAllows(aiCfg, a.id));
 
   async function load() {
     setMail(await fetchInbox(accounts));
@@ -57,6 +60,7 @@ export function Briefing({ accounts, onOpen, onGo, onScreen, toast, onMenu, onCo
   }
 
   async function runNow() {
+    if (!aiAccounts.length) return toast('AI is off for every account. Turn one on in Settings → AI assistant.', 'err');
     setRunning(true);
     try {
       toast((await runAutomations(accounts, true)) || 'Nothing new to process');
@@ -65,8 +69,11 @@ export function Briefing({ accounts, onOpen, onGo, onScreen, toast, onMenu, onCo
   }
 
   async function prepareDrafts() {
-    if (!aiReady(await loadAiConfig())) return toast('Add an AI key in Settings → AI', 'err');
-    const list = reply.filter((m) => !hasDraft(m)).slice(0, 5);
+    const cfg = await loadAiConfig();
+    if (!aiReady(cfg)) return toast('Add an AI key in Settings → AI', 'err');
+    const allowed = reply.filter((m) => aiAllows(cfg, m.accountId));
+    if (!allowed.length) return toast(AI_OFF, 'err');
+    const list = allowed.filter((m) => !hasDraft(m)).slice(0, 5);
     if (!list.length) return toast('Drafts are already prepared');
     let n = 0;
     for (const m of list) {
@@ -126,7 +133,7 @@ export function Briefing({ accounts, onOpen, onGo, onScreen, toast, onMenu, onCo
 
         <div className="group">
           <div className="group-title">Needs your reply <span>{reply.length}</span>
-            {reply.length > 0 && <button className="link small push" disabled={!!drafting} onClick={prepareDrafts}>{drafting || '✨ Prepare drafts'}</button>}
+            {reply.some((m) => aiAllows(aiCfg, m.accountId)) && <button className="link small push" disabled={!!drafting} onClick={prepareDrafts}>{drafting || '✨ Prepare drafts'}</button>}
           </div>
           <div className="card list-card">
             {mail === null && <div className="pad-card"><AiDots /></div>}
@@ -150,7 +157,8 @@ export function Briefing({ accounts, onOpen, onGo, onScreen, toast, onMenu, onCo
             <Toggle label="Turn emails into tasks" hint="Action items from people are added to Tasks" checked={auto.autoTasks} onChange={(v) => toggleAuto({ autoTasks: v })} />
             <Toggle label="Prepare reply drafts" hint="Saved to Drafts for you to review. Never sent" checked={auto.autoDrafts} onChange={(v) => toggleAuto({ autoDrafts: v })} />
             <Toggle label="Sort the inbox" hint="People, updates, newsletters, promotions" checked={auto.autoSort} onChange={(v) => toggleAuto({ autoSort: v })} />
-            <p className="muted small">Runs while the app is open. Email content is sent to your AI provider.</p>
+            <p className="muted small">Runs while the app is open. Email content is sent to your AI provider.
+              {aiAccounts.length < accounts.length && ` AI uses only: ${aiAccounts.map(accountLabel).join(', ') || 'no accounts'} (Settings → AI assistant).`}</p>
           </div>
         </div>
 

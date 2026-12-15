@@ -8,7 +8,8 @@ import { findCode, learnContacts } from '../lib/prefs';
 import type { Item, Toast } from '../App';
 import type { Draft } from './Compose';
 import { avatarColor, errMsg, escapeHtml, fmtFull, fmtSize, htmlToText, initials } from '../lib/util';
-import { aiReady, extractEvent, extractTasks, loadAiConfig, smartReplies, summarize, summarizeDocument, translate, type ExtractedTask } from '../ai/ai';
+import { AI_OFF, aiAllows, aiReady, extractEvent, extractTasks, loadAiConfig, smartReplies, summarize, summarizeDocument, translate, type ExtractedTask } from '../ai/ai';
+import { useAiConfig } from '../ai/useAiConfig';
 import { cacheMessage, getCachedMessage, isPinned, isVip, pinKey, togglePin, unsubscribe as doUnsubscribe } from '../lib/smart';
 import { buildReply, fmtRange, parseIcs, type PartStat } from '../lib/ics';
 import { addTask, duePresets, fmtDue } from '../lib/tasks';
@@ -46,6 +47,7 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
   const [rsvp, setRsvp] = useState<PartStat | ''>('');
   const host = useRef<HTMLDivElement>(null);
   const account = accounts.find((a) => a.id === item.accountId);
+  const aiOn = aiAllows(useAiConfig(), item.accountId);
 
   useEffect(() => {
     Mail.getMessage({ accountId: item.accountId, folder: item.folder, uid: item.uid })
@@ -136,7 +138,9 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
   }
 
   async function needAi() {
-    const ok = aiReady(await loadAiConfig());
+    const cfg = await loadAiConfig();
+    if (!aiAllows(cfg, item.accountId)) { toast(AI_OFF, 'err'); return false; }
+    const ok = aiReady(cfg);
     if (!ok) toast('Add an AI key in Settings → AI', 'err');
     return ok;
   }
@@ -242,12 +246,18 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
           <div className="menu-scrim" onClick={() => setMenu(false)} />
           <div className="menu">
             <button onClick={() => { setMenu(false); setTaskTitle(msg?.subject || ''); setSheet('task'); }}><Icon name="tasks" size={18} /> Add to tasks</button>
-            <button onClick={aiFindTasks}><Icon name="sparkle" size={18} /> AI: find to-dos</button>
-            <button onClick={aiEvent}><Icon name="calendar" size={18} /> AI: create calendar event</button>
-            <button onClick={() => runAi('Summary', () => summarize(plain))}><Icon name="sparkle" size={18} /> AI summary</button>
-            <button onClick={async () => { const lang = await askText('Translate to which language?', { value: 'English' }); if (lang) runAi(`Translation (${lang})`, () => translate(plain.slice(0, 8000), lang)); }}>
-              <Icon name="globe" size={18} /> AI translate
-            </button>
+            {aiOn ? (
+              <>
+                <button onClick={aiFindTasks}><Icon name="sparkle" size={18} /> AI: find to-dos</button>
+                <button onClick={aiEvent}><Icon name="calendar" size={18} /> AI: create calendar event</button>
+                <button onClick={() => runAi('Summary', () => summarize(plain))}><Icon name="sparkle" size={18} /> AI summary</button>
+                <button onClick={async () => { const lang = await askText('Translate to which language?', { value: 'English' }); if (lang) runAi(`Translation (${lang})`, () => translate(plain.slice(0, 8000), lang)); }}>
+                  <Icon name="globe" size={18} /> AI translate
+                </button>
+              </>
+            ) : (
+              <button onClick={() => { setMenu(false); toast(AI_OFF); }}><Icon name="sparkle" size={18} /> AI is off for this account</button>
+            )}
             <div className="menu-sep" />
             <button onClick={() => { setMenu(false); if (msg) { setPinned(togglePin(pinKey(msg, item.accountId))); toast(pinned ? 'Unpinned' : 'Pinned to top'); } }}>
               <Icon name="pin" size={18} /> {pinned ? 'Unpin' : 'Pin to top'}
@@ -365,14 +375,14 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
                       <span className="att-icon"><Icon name={a.mime.startsWith('image/') ? 'image' : 'file'} size={18} /></span>
                       <span className="grow ellipsis">{a.name}<small className="muted block">{fmtSize(a.size)}</small></span>
                     </button>
-                    <button className="icon-btn sm ai-ink" title="AI summary" onClick={() => summarizeAttachment(a)}><Icon name="sparkle" size={17} /></button>
+                    {aiOn && <button className="icon-btn sm ai-ink" title="AI summary" onClick={() => summarizeAttachment(a)}><Icon name="sparkle" size={17} /></button>}
                   </div>
                 ))}
               </div>
             )}
 
             <div className="smart-replies">
-              {replies.length === 0
+              {!aiOn ? null : replies.length === 0
                 ? <button className="chip ai" onClick={async () => { if (await needAi()) smartReplies(plain).then(setReplies).catch((e) => toast(errMsg(e), 'err')); }}><Icon name="sparkle" size={15} /> Suggest replies</button>
                 : replies.map((r) => <button key={r} className="chip ai" onClick={() => reply('reply', r)}>{r}</button>)}
             </div>

@@ -22,6 +22,7 @@ Captured from the built-in demo mode (`npm run dev`) with sample data.
 - Reply, reply all, and forward (original attachments included). Drafts are saved to the server and sent mail is copied to Sent.
 - Server-side search, filter chips (Unread, Flagged, Attachments), multi-select (long-press), flag, mark read/unread, move, archive, junk, delete, and create folders
 - **AI** with your own key: OpenAI, Google Gemini, OpenRouter, Anthropic Claude, or any OpenAI-compatible endpoint (Groq, Ollama, LM Studio and so on)
+  - **Choose which accounts AI can use** (Settings → AI assistant): mail from a turned-off account is never sent to the AI provider, which also saves tokens
   - AI write and AI reply from a short instruction
   - **AI typing**: inline continuation suggestions while you type (tap to accept)
   - Fix grammar, improve, shorten, lengthen, formal or friendly tone, translate (on a selection or the whole text)

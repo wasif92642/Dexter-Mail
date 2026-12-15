@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Browser } from '@capacitor/browser';
 import { Mail, accountLabel, type Account, type SyncSettings } from '../lib/mail';
 import type { Toast } from '../App';
-import { PROVIDERS, chat, loadAiConfig, modelFor, saveAiConfig, type AiConfig, type ProviderId } from '../ai/ai';
+import { PROVIDERS, aiAllows, chat, loadAiConfig, modelFor, saveAiConfig, type AiConfig, type ProviderId } from '../ai/ai';
+import { clearPlan } from '../lib/automations';
 import { errMsg } from '../lib/util';
 import { exportConfig, importConfig } from '../lib/config';
 import { device, isDesktop } from '../lib/platform';
@@ -45,6 +46,13 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
     setSync(n);
     try { await Mail.setSyncSettings(n); } catch (e) { toast(errMsg(e), 'err'); }
   };
+
+  function setAiAccount(id: string, on: boolean) {
+    const ids = accounts.filter((a) => (a.id === id ? on : aiAllows(ai, a.id))).map((a) => a.id);
+    // Everything ticked means no restriction, so accounts added later are included too.
+    updAi({ accounts: ids.length === accounts.length ? undefined : ids });
+    clearPlan();
+  }
 
   async function testAi() {
     setTesting(true);
@@ -142,6 +150,15 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
               <label className="lbl">Model</label>
               <input autoCapitalize="off" value={ai.models[ai.provider] ?? ''} placeholder={modelFor(ai)}
                 onChange={(e) => updAi({ models: { ...ai.models, [ai.provider]: e.target.value.trim() } })} />
+              {accounts.length > 0 && (
+                <div>
+                  <label className="lbl">Accounts AI can use</label>
+                  {accounts.map((a) => (
+                    <Toggle key={a.id} label={accountLabel(a)} hint={a.email} checked={aiAllows(ai, a.id)} onChange={(v) => setAiAccount(a.id, v)} />
+                  ))}
+                  <p className="muted small">Mail from a turned-off account is never sent to AI, which saves tokens.{ai.accounts ? ' Accounts you add later start turned off.' : ''}</p>
+                </div>
+              )}
               <label className="lbl">Writing tone</label>
               <input value={ai.tone} onChange={(e) => updAi({ tone: e.target.value })} />
               <Toggle label="AI typing suggestions while composing" checked={ai.autoSuggest} onChange={(v) => updAi({ autoSuggest: v })} />

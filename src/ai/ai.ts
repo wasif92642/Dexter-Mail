@@ -9,6 +9,7 @@ export interface AiConfig {
   customBaseUrl: string; // OpenAI-compatible endpoint, e.g. http://192.168.1.5:11434/v1 or https://api.groq.com/openai/v1
   autoSuggest: boolean; // AI typing suggestions while composing
   tone: string;
+  accounts?: string[]; // ids of the accounts whose mail AI may read; not set = every account
 }
 
 export const PROVIDERS: { id: ProviderId; label: string; defaultModel: string; keyUrl: string }[] = [
@@ -21,7 +22,14 @@ export const PROVIDERS: { id: ProviderId; label: string; defaultModel: string; k
 
 const DEFAULT: AiConfig = { provider: 'openai', keys: {}, models: {}, customBaseUrl: '', autoSuggest: true, tone: 'professional and friendly' };
 
+/** False for accounts the user left out of AI: their mail must never be sent to the provider. */
+export const aiAllows = (c: AiConfig | null, accountId: string) => !c?.accounts || c.accounts.includes(accountId);
+export const AI_OFF = 'AI is off for this account. You can turn it on in Settings → AI assistant.';
+
 let cached: AiConfig | null = null;
+const listeners = new Set<(c: AiConfig) => void>();
+export const peekAiConfig = () => cached;
+export const onAiConfig = (fn: (c: AiConfig) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 
 export async function loadAiConfig(): Promise<AiConfig> {
   if (cached) return cached;
@@ -32,6 +40,7 @@ export async function loadAiConfig(): Promise<AiConfig> {
 
 export async function saveAiConfig(c: AiConfig) {
   cached = c;
+  listeners.forEach((f) => f(c));
   await Mail.secureSet({ key: 'ai_config', value: JSON.stringify(c) });
 }
 

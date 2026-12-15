@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Mail, accountLabel, fmtAddr, type Account, type AttachmentItem, type SnoozeRec } from '../lib/mail';
 import type { Item, Toast } from '../App';
 import { avatarColor, errMsg, fmtDate, fmtSize, htmlToText, initials } from '../lib/util';
-import { aiReady, answerFromEmails, loadAiConfig, searchPlan, summarizeDocument } from '../ai/ai';
+import { AI_OFF, aiAllows, aiReady, answerFromEmails, loadAiConfig, searchPlan, summarizeDocument } from '../ai/ai';
+import { useAiConfig } from '../ai/useAiConfig';
 import { unsubscribe } from '../lib/smart';
 import { Icon } from './Icons';
 import { AiDots, Empty, Header, fmtWhen } from './ui';
@@ -50,6 +51,7 @@ export function AttachmentsHub({ accounts, onBack, onOpenMail, toast }: { accoun
   const [kind, setKind] = useState<FileKind>('all');
   const [q, setQ] = useState('');
   const [summary, setSummary] = useState<{ name: string; text: string; busy: boolean } | null>(null);
+  const aiCfg = useAiConfig();
 
   useEffect(() => {
     Promise.all(accounts.map((a) => Mail.listAttachments({ accountId: a.id, folder: 'INBOX', limit: 250 })
@@ -62,7 +64,9 @@ export function AttachmentsHub({ accounts, onBack, onOpenMail, toast }: { accoun
     && (!q || `${x.name} ${x.subject} ${fmtAddr(x.from[0])}`.toLowerCase().includes(q.toLowerCase())));
 
   async function summarize(x: AttachmentItem & { accountId: string }) {
-    if (!aiReady(await loadAiConfig())) return toast('Add an AI key in Settings → AI', 'err');
+    const cfg = await loadAiConfig();
+    if (!aiAllows(cfg, x.accountId)) return toast(AI_OFF, 'err');
+    if (!aiReady(cfg)) return toast('Add an AI key in Settings → AI', 'err');
     setSummary({ name: x.name, text: '', busy: true });
     try {
       const d = await Mail.getAttachmentData({ accountId: x.accountId, folder: x.folder, uid: x.uid, index: x.index });
@@ -101,7 +105,7 @@ export function AttachmentsHub({ accounts, onBack, onOpenMail, toast }: { accoun
               </button>
               <div className="file-actions">
                 <button className="icon-btn sm" title="Open email" onClick={() => onOpenMail({ accountId: x.accountId, folder: x.folder, uid: x.uid, subject: x.subject, from: x.from, to: [], cc: [], date: x.date, seen: true, flagged: false, answered: false, hasAttachments: true })}><Icon name="mail" size={16} /></button>
-                <button className="icon-btn sm ai-ink" title="AI summary" onClick={() => summarize(x)}><Icon name="sparkle" size={16} /></button>
+                {aiAllows(aiCfg, x.accountId) && <button className="icon-btn sm ai-ink" title="AI summary" onClick={() => summarize(x)}><Icon name="sparkle" size={16} /></button>}
               </div>
             </div>
           ))}
@@ -198,11 +202,16 @@ export function AskInbox({ accounts, onBack, onOpenMail, toast, initial }: { acc
   const [answer, setAnswer] = useState('');
   const [sources, setSources] = useState<Item[]>([]);
   const [step, setStep] = useState('');
+  const aiCfg = useAiConfig();
+  const searched = accounts.filter((a) => aiAllows(aiCfg, a.id));
   const examples = useMemo(() => ['When is my next meeting with the client?', 'Find the latest invoice I received', 'What did the bank say about my account?', 'Which emails need a decision from me this week?'], []);
 
   async function ask(question = q) {
     if (!question.trim()) return;
-    if (!aiReady(await loadAiConfig())) return toast('Add an AI key in Settings → AI', 'err');
+    const cfg = await loadAiConfig();
+    if (!aiReady(cfg)) return toast('Add an AI key in Settings → AI', 'err');
+    const use = accounts.filter((a) => aiAllows(cfg, a.id));
+    if (!use.length) return toast('AI is off for every account. Turn one on in Settings → AI assistant.', 'err');
     setAnswer(''); setSources([]);
     try {
       setStep('Planning search…');
@@ -210,7 +219,7 @@ export function AskInbox({ accounts, onBack, onOpenMail, toast, initial }: { acc
       setStep(`Searching for ${terms.map((t) => `“${t}”`).join(', ')}…`);
       const found = new Map<string, Item>();
       for (const t of terms) {
-        await Promise.all(accounts.map(async (a) => {
+        await Promise.all(use.map(async (a) => {
           try {
             const { messages } = await Mail.search({ accountId: a.id, folder: 'INBOX', query: t, limit: 15 });
             messages.forEach((m) => found.set(`${a.id}:${m.uid}`, { ...m, accountId: a.id, folder: 'INBOX' }));
@@ -238,7 +247,7 @@ export function AskInbox({ accounts, onBack, onOpenMail, toast, initial }: { acc
 
   return (
     <div className="screen-inner">
-      <Header title="Ask your inbox" sub="AI answers from your own emails" onBack={onBack} />
+      <Header title="Ask your inbox" sub={searched.length < accounts.length ? `Searches only: ${searched.map(accountLabel).join(', ') || 'no accounts'}` : 'AI answers from your own emails'} onBack={onBack} />
       <div className="scroll">
         <div className="card pad-card m16">
           <textarea rows={2} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask anything about your email…" autoFocus />

@@ -5,7 +5,8 @@ import type { Item, Selection, Toast } from '../App';
 import { avatarColor, errMsg, fmtDate, initials } from '../lib/util';
 import { getPrefs, learnContacts, type SwipeAction } from '../lib/prefs';
 import { CATEGORY_LABEL, categorize, groupThreads, isPinned, isVip, needsReply, pinKey, setAiCategory, type Category } from '../lib/smart';
-import { aiReady, classifyEmails, loadAiConfig } from '../ai/ai';
+import { AI_OFF, aiAllows, aiReady, classifyEmails, loadAiConfig } from '../ai/ai';
+import { useAiConfig } from '../ai/useAiConfig';
 import { Icon, type IconName } from './Icons';
 import { TimeSheet } from './SnoozeSheet';
 import { Empty } from './ui';
@@ -67,6 +68,8 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
   const roleOf = (i: Item) => folders[i.accountId]?.find((f) => f.fullName === i.folder)?.role ?? '';
   const isInboxView = sel.accountId === 'all' || folders[sel.accountId]?.find((f) => f.fullName === sel.folder)?.role === 'inbox';
   const showSmart = prefs.smartTabs && isInboxView;
+  const aiCfg = useAiConfig();
+  const canAiSort = sel.accountId === 'all' ? accounts.some((a) => aiAllows(aiCfg, a.id)) : aiAllows(aiCfg, sel.accountId);
 
   async function load(reset: boolean) {
     if (loading) return;
@@ -210,7 +213,8 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
     if (!aiReady(cfg)) return toast('Add an AI key in Settings → AI', 'err');
     setSorting(true);
     try {
-      const batch = items.filter((i) => i.messageId).slice(0, 60);
+      const batch = items.filter((i) => i.messageId && aiAllows(cfg, i.accountId)).slice(0, 60);
+      if (!batch.length) return toast(items.some((i) => !aiAllows(cfg, i.accountId)) ? AI_OFF : 'Nothing to sort', 'err');
       const res = await classifyEmails(batch.map((m, i) => ({ i, from: fmtAddr(m.from[0]) + ` <${m.from[0]?.email}>`, subject: m.subject, preview: m.preview })));
       Object.entries(res).forEach(([i, c]) => {
         const m = batch[+i];
@@ -310,7 +314,7 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
             {!!counts[t.id] && <span className="chip-count">{counts[t.id]}</span>}
           </button>
         ))}
-        {showSmart && <button className="chip ai" disabled={sorting} onClick={aiSort}><Icon name="sparkle" size={14} /> {sorting ? 'Sorting…' : 'AI sort'}</button>}
+        {showSmart && canAiSort && <button className="chip ai" disabled={sorting} onClick={aiSort}><Icon name="sparkle" size={14} /> {sorting ? 'Sorting…' : 'AI sort'}</button>}
         {!results && <button className="chip" onClick={markAllRead}><Icon name="check" size={14} /> Mark all read</button>}
         {results && query && <button className="chip" onClick={() => onWebSearch(query)}><Icon name="globe" size={14} /> Web</button>}
       </div>
