@@ -22,6 +22,11 @@ import { importConfig, takeImportNote } from './lib/config';
 import { loadNotifyPrefs } from './lib/smart';
 import { runAutomations } from './lib/automations';
 import { errMsg } from './lib/util';
+import { Insights } from './components/Insights';
+import { TeamQueue, Workflows } from './components/Workspace';
+import { PaneResizers } from './components/Resizer';
+import { fetchInbox } from './lib/automations';
+import { getWorkflows, runWorkflows } from './lib/enterprise';
 
 export interface Selection { accountId: string | 'all'; folder: string; label: string }
 export type Item = MessageHeader & { accountId: string; folder: string };
@@ -34,10 +39,10 @@ type Screen =
   | { kind: 'settings' }
   | { kind: SettingsPage }
   | { kind: 'web'; q?: string }
-  | { kind: 'scheduled' | 'snoozed' | 'attachments' | 'cleanup' }
+  | { kind: 'scheduled' | 'snoozed' | 'attachments' | 'cleanup' | 'workflows' | 'team' }
   | { kind: 'ask'; q?: string };
 
-type Tab = 'mail' | 'today' | 'tasks' | 'calendar';
+type Tab = 'mail' | 'today' | 'insights' | 'tasks' | 'calendar';
 
 export interface ToastAction { label: string; run(): void }
 export type Toast = (msg: string, kind?: 'ok' | 'err', action?: ToastAction, ms?: number) => void;
@@ -45,6 +50,7 @@ export type Toast = (msg: string, kind?: 'ok' | 'err', action?: ToastAction, ms?
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'mail', label: 'Mail', icon: 'inbox' },
   { id: 'today', label: 'Today', icon: 'sun' },
+  { id: 'insights', label: 'Insights', icon: 'zap' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'calendar', label: 'Calendar', icon: 'calendar' },
 ];
@@ -60,6 +66,8 @@ export default function App() {
   const [listKey, setListKey] = useState(0);
   const [locked, setLocked] = useState(() => !isDesktop && getPrefs().appLock);
   const toastTimer = useRef<number>();
+  const foldersRef = useRef(folders);
+  foldersRef.current = folders;
   const hiddenAt = useRef(0);
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -163,7 +171,14 @@ export default function App() {
   useEffect(() => {
     if (locked || !accounts?.length) return;
     const run = () => {
-      if (!document.hidden) runAutomations(accounts).then((r) => { if (r) toast(r, r.includes('stopped:') ? 'err' : 'ok', undefined, 5000); });
+      if (document.hidden) return;
+      runAutomations(accounts).then((r) => { if (r) toast(r, r.includes('stopped:') ? 'err' : 'ok', undefined, 5000); });
+      // Workflows marked "Run automatically": on-device, no AI tokens; each email is handled once.
+      if (getWorkflows().some((w) => w.enabled && w.auto)) {
+        fetchInbox(accounts).then((items) => runWorkflows(items, accounts, foldersRef.current, { auto: true }))
+          .then((r) => { if (r.handled) { toast(`Workflows handled ${r.handled} email${r.handled === 1 ? '' : 's'}`); refreshList(); } })
+          .catch(() => {});
+      }
     };
     run();
     document.addEventListener('visibilitychange', run);
@@ -254,6 +269,7 @@ export default function App() {
 
   function onTool(t: DrawerTool) {
     setDrawer(false);
+    if (t === 'insights') { setStack([]); setTab('insights'); return; }
     push(t === 'web' ? { kind: 'web' } : { kind: t });
   }
 
@@ -314,12 +330,14 @@ export default function App() {
       case 'snoozed': return <Snoozed accounts={accs} onBack={pop} toast={toast} />;
       case 'attachments': return <AttachmentsHub accounts={accs} onBack={pop} onOpenMail={(i) => push({ kind: 'message', item: i })} toast={toast} />;
       case 'cleanup': return <Cleanup accounts={accs} onBack={pop} toast={toast} />;
+      case 'workflows': return <Workflows accounts={accs} folders={folders} onBack={pop} toast={toast} />;
+      case 'team': return <TeamQueue onBack={pop} onOpenMail={(i) => push({ kind: 'message', item: i })} toast={toast} />;
       case 'ask': return <AskInbox accounts={accs} initial={s.q} onBack={pop} onOpenMail={(i) => push({ kind: 'message', item: i })} toast={toast} />;
     }
   }
 
   return (
-    <div className="app">
+    <div className={`app ${tab === 'insights' && !top ? 'wide-tab' : ''}`}>
       <div className="tab-pane" style={{ visibility: top && !isDesktop ? 'hidden' : undefined }}>
         <div className="tab-body" hidden={tab !== 'mail'}>
           <MailList
@@ -334,6 +352,7 @@ export default function App() {
             onWebSearch={(q) => push({ kind: 'web', q })}
             onFoldersChanged={() => loadFolders(accounts)}
             toast={toast}
+            keysActive={tab === 'mail' && !drawer && !stack.some((x) => ['compose', 'account', 'settings', 'workflows', 'team'].includes(x.kind))}
           />
         </div>
         {tab === 'today' && (
@@ -341,6 +360,12 @@ export default function App() {
             <Briefing accounts={accounts} onOpen={(i) => push({ kind: 'message', item: i })} onGo={(t) => setTab(t === 'mail' ? 'mail' : t)}
               onScreen={(s) => push({ kind: s })} toast={toast} onMenu={() => setDrawer(true)}
               onCompose={compose} onAsk={(q) => push({ kind: 'ask', q })} />
+          </div>
+        )}
+        {tab === 'insights' && (
+          <div className="tab-body">
+            <Insights accounts={accounts} folders={folders} onOpen={(i) => openFromList({ kind: 'message', item: i })}
+              onScreen={(s) => push({ kind: s })} onAsk={(q) => push({ kind: 'ask', q })} toast={toast} onMenu={() => setDrawer(true)} />
           </div>
         )}
         {tab === 'tasks' && <div className="tab-body"><Tasks onOpenMail={(i) => push({ kind: 'message', item: i })} toast={toast} onMenu={() => setDrawer(true)} /></div>}
@@ -369,7 +394,8 @@ export default function App() {
         onRefreshFolders={() => loadFolders(accounts)}
       />
 
-      {isDesktop && !top && <div className="empty-pane"><div className="welcome-logo">D</div><p className="muted">Select an email to read it here</p></div>}
+      {isDesktop && <PaneResizers />}
+      {isDesktop && !top && tab !== 'insights' && <div className="empty-pane"><div className="welcome-logo">D</div><p className="muted">Select an email to read it here</p><p className="muted small">Press <kbd>?</kbd> for keyboard shortcuts · drag the dividers to resize</p></div>}
 
       {stack.map((s, i) => (
         <div className="screen" key={s.kind === 'message' ? `${i}:${s.item.accountId}:${s.item.folder}:${s.item.uid}` : `${i}:${s.kind}`} style={{ zIndex: 20 + i, display: i === stack.length - 1 ? undefined : 'none' }}>

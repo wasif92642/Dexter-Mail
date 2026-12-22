@@ -9,7 +9,9 @@ import { AI_OFF, aiAllows, aiReady, classifyEmails, loadAiConfig } from '../ai/a
 import { useAiConfig } from '../ai/useAiConfig';
 import { Icon, type IconName } from './Icons';
 import { TimeSheet } from './SnoozeSheet';
-import { Empty } from './ui';
+import { Empty, Sheet } from './ui';
+import { LEVEL_META, analyzeSender, fmtWait, getAssignments, getEnterpriseSettings, getTeam, itemKey, onEnterpriseChanged, scorePriority, slaFor } from '../lib/enterprise';
+import { toggleSidebar } from '../lib/layout';
 
 const PAGE = 40;
 
@@ -24,10 +26,12 @@ interface Props {
   onWebSearch(q: string): void;
   onFoldersChanged(): void;
   toast: Toast;
+  /** Desktop keyboard shortcuts are live (mail tab in front, nothing being typed elsewhere). */
+  keysActive?: boolean;
 }
 
 type Action = 'read' | 'unread' | 'flag' | 'delete' | 'archive' | 'junk';
-type Tab = 'all' | 'important' | 'reply' | Category | 'unread' | 'flagged' | 'attach';
+type Tab = 'all' | 'priority' | 'important' | 'reply' | 'overdue' | 'assigned' | Category | 'unread' | 'flagged' | 'attach';
 
 const SWIPE_META: Record<Exclude<SwipeAction, 'none'>, { icon: IconName; color: string; label: string }> = {
   delete: { icon: 'trash', color: '#ef4444', label: 'Delete' },
@@ -39,7 +43,13 @@ const SWIPE_META: Record<Exclude<SwipeAction, 'none'>, { icon: IconName; color: 
 
 const cacheKey = (s: Selection) => `list:${s.accountId}:${s.folder}`;
 
-export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread, onCompose, onWebSearch, onFoldersChanged, toast }: Props) {
+const SHORTCUTS: [string, string][] = [
+  ['j / ↓', 'Next email'], ['k / ↑', 'Previous email'], ['e', 'Archive'], ['# / Del', 'Delete'], ['s', 'Flag / unflag'],
+  ['u', 'Read / unread'], ['h', 'Snooze'], ['x', 'Select'], ['c', 'Compose'], ['/', 'Search'], ['1 – 9', 'Switch filter'],
+  ['[', 'Show / hide sidebar'], ['Esc', 'Close reading pane'], ['?', 'This help'],
+];
+
+export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread, onCompose, onWebSearch, onFoldersChanged, toast, keysActive }: Props) {
   const [items, setItems] = useState<Item[]>(() => {
     try { return JSON.parse(localStorage.getItem(cacheKey(sel)) || '[]'); } catch { return []; }
   });
@@ -54,6 +64,13 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
   const [snoozing, setSnoozing] = useState<Item[] | null>(null);
   const [sorting, setSorting] = useState(false);
   const [, force] = useState(0);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => onEnterpriseChanged(() => force((x) => x + 1)), []);
+  const ent = getEnterpriseSettings();
+  const assignments = getAssignments();
+  const team = getTeam();
   const prefs = useMemo(getPrefs, []);
   const offsets = useRef<Record<string, number>>({});
   const scroller = useRef<HTMLDivElement>(null);
@@ -237,12 +254,16 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
       case 'attach': return i.hasAttachments;
       case 'important': return i.flagged || isVip(i.from[0]?.email) || isPinned(pinKey(i, i.accountId)) || (!i.seen && needsReply(i, accountById[i.accountId]));
       case 'reply': return needsReply(i, accountById[i.accountId]);
+      case 'priority': { const l = scorePriority(i, accountById[i.accountId]).level; return l === 'urgent' || l === 'high'; }
+      case 'overdue': return slaFor(i, accountById[i.accountId], ent.slaHours)?.state === 'overdue';
+      case 'assigned': return !!assignments[itemKey(i, i.accountId)] && assignments[itemKey(i, i.accountId)].status !== 'done';
       default: return categorize(i) === tab;
     }
   };
   const filtered = (results ?? items).filter(matchTab);
   // Pinned first
-  const pinnedFirst = [...filtered].sort((a, b) => Number(isPinned(pinKey(b, b.accountId))) - Number(isPinned(pinKey(a, a.accountId))));
+  const byPriority = tab === 'priority' ? [...filtered].sort((a, b) => scorePriority(b, accountById[b.accountId]).score - scorePriority(a, accountById[a.accountId]).score) : filtered;
+  const pinnedFirst = [...byPriority].sort((a, b) => Number(isPinned(pinKey(b, b.accountId))) - Number(isPinned(pinKey(a, a.accountId))));
   const groups: Item[][] = prefs.threads && !results ? groupThreads(pinnedFirst) : pinnedFirst.map((i) => [i]);
 
   const counts = useMemo(() => {
@@ -254,6 +275,11 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
         c[cat] = (c[cat] || 0) + 1;
       }
       if (needsReply(i, accountById[i.accountId])) c.reply = (c.reply || 0) + 1;
+      const lv = scorePriority(i, accountById[i.accountId]).level;
+      if (lv === 'urgent' || lv === 'high') c.priority = (c.priority || 0) + 1;
+      if (slaFor(i, accountById[i.accountId], ent.slaHours)?.state === 'overdue') c.overdue = (c.overdue || 0) + 1;
+      const as = assignments[itemKey(i, i.accountId)];
+      if (as && as.status !== 'done') c.assigned = (c.assigned || 0) + 1;
     }
     return c;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -263,8 +289,11 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
   const tabs: { id: Tab; label: string; icon?: IconName }[] = [
     { id: 'all', label: 'All' },
     ...(showSmart ? [
-      { id: 'important' as Tab, label: 'Important', icon: 'star' as IconName },
+      { id: 'priority' as Tab, label: 'Priority', icon: 'zap' as IconName },
       { id: 'reply' as Tab, label: 'Needs reply', icon: 'reply' as IconName },
+      { id: 'overdue' as Tab, label: 'Overdue', icon: 'clock' as IconName },
+      { id: 'assigned' as Tab, label: 'Assigned', icon: 'users' as IconName },
+      { id: 'important' as Tab, label: 'Important', icon: 'star' as IconName },
       { id: 'people' as Tab, label: CATEGORY_LABEL.people, icon: 'users' as IconName },
       { id: 'updates' as Tab, label: CATEGORY_LABEL.updates, icon: 'bell' as IconName },
       { id: 'newsletters' as Tab, label: CATEGORY_LABEL.newsletters, icon: 'file' as IconName },
@@ -274,6 +303,49 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
     { id: 'flagged', label: 'Flagged' },
     { id: 'attach', label: 'Attachments' },
   ];
+
+  // ---- Desktop keyboard shortcuts (Gmail/Outlook style) ----
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>();
+  onKeyRef.current = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      if (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], .sheet-wrap')) return;
+      const gs = groups, cur = cursor, chosen = selItems, multi = selecting;
+      const flat = gs.map((g) => g[0]);
+      const idx = flat.findIndex((x) => keyOf(x) === cur);
+      const current = idx >= 0 ? flat[idx] : undefined;
+      const targetsOf = () => (multi ? chosen : current ? [current] : []);
+      const go = (d: number) => {
+        const n = flat[Math.max(0, Math.min(flat.length - 1, idx + d))];
+        if (!n) return;
+        setCursor(keyOf(n));
+        const g = gs.find((x) => keyOf(x[0]) === keyOf(n))!;
+        if (g.length > 1) onOpenThread(g); else onOpen(n);
+        document.querySelector(`[data-key="${CSS.escape(keyOf(n))}"]`)?.scrollIntoView({ block: 'nearest' });
+      };
+      const k = e.key;
+      if (k === 'j' || k === 'ArrowDown') go(idx < 0 ? 0 : 1);
+      else if (k === 'k' || k === 'ArrowUp') go(idx < 0 ? 0 : -1);
+      else if (k === '/') searchRef.current?.focus();
+      else if (k === 'c') onCompose();
+      else if (k === '[') toggleSidebar();
+      else if (k === '?') setHelp(true);
+      else if (k === 'x' && current) toggle(current);
+      else if (k === 'e' && targetsOf().length) apply(targetsOf(), 'archive');
+      else if ((k === '#' || k === 'Delete') && targetsOf().length) apply(targetsOf(), 'delete');
+      else if (k === 's' && targetsOf().length) apply(targetsOf(), 'flag');
+      else if (k === 'u' && targetsOf().length) apply(targetsOf(), targetsOf().every((i) => i.seen) ? 'unread' : 'read');
+      else if (k === 'h' && targetsOf().length) setSnoozing(targetsOf());
+      else if (/^[1-9]$/.test(k) && tabs[+k - 1]) setTab(tabs[+k - 1].id);
+      else return;
+      e.preventDefault();
+  };
+  useEffect(() => {
+    if (!isDesktop || !keysActive) return;
+    const onKey = (e: KeyboardEvent) => onKeyRef.current?.(e);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [keysActive]);
 
   return (
     <div className="pane">
@@ -293,7 +365,7 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
             {searching
               ? <button className="icon-btn sm" onClick={() => { setSearching(false); setQuery(''); setResults(null); }}><Icon name="back" /></button>
               : <button className="icon-btn sm" onClick={onMenu} aria-label="Menu"><Icon name="menu" /></button>}
-            <input placeholder={`Search in ${sel.label}`} value={query} onFocus={() => setSearching(true)}
+            <input ref={searchRef} placeholder={`Search in ${sel.label}`} value={query} onFocus={() => setSearching(true)}
               onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && runSearch(query)} enterKeyHint="search" />
             {searching && query
               ? <button className="icon-btn sm" onClick={() => runSearch(query)}><Icon name="search" /></button>
@@ -307,7 +379,7 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
         </div>
       )}
 
-      <div className="chips">
+      <div className="chips" onWheel={(e) => { if (isDesktop && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; }}>
         {tabs.map((t) => (
           <button key={t.id} className={`chip ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)}>
             {t.icon && <Icon name={t.icon} size={14} />}{t.label}
@@ -334,13 +406,19 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
           const unread = g.some((x) => !x.seen);
           const pinned = isPinned(pinKey(i, i.accountId));
           const vip = isVip(i.from[0]?.email);
+          const pr = scorePriority(i, acc);
+          const sla = slaFor(i, acc, ent.slaHours);
+          const asg = assignments[itemKey(i, i.accountId)];
+          const mate = asg && asg.status !== 'done' ? team.find((t) => t.id === asg.assignee) : undefined;
+          const ext = ent.externalTag && analyzeSender(i, acc).external && categorize(i) === 'people';
           const names = g.length > 1 ? [...new Set(g.map((x) => fmtAddr(x.from[0]).split(' ')[0]))].slice(0, 3).join(', ') : fmtAddr(sender);
           return (
-            <SwipeRow key={keyOf(i)} className={`row ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''}`}
+            <SwipeRow key={keyOf(i)} className={`row ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${cursor === keyOf(i) ? 'cursor' : ''}`}
               left={selecting ? 'none' : prefs.swipeLeft} right={selecting ? 'none' : prefs.swipeRight}
-              onSwipe={(d) => swipe(i, d)}
+              onSwipe={(d) => swipe(i, d)} dataKey={keyOf(i)}
               onClick={() => {
                 if (selecting) return toggle(i);
+                setCursor(keyOf(i));
                 if (g.length > 1) return onOpenThread(g);
                 onOpen(i);
                 const mark = (arr: Item[]) => arr.map((x) => (keyOf(x) === keyOf(i) ? { ...x, seen: true } : x));
@@ -359,6 +437,14 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
                   <span className="date">{fmtDate(i.date)}</span>
                 </div>
                 <div className="subject ellipsis">{i.subject || '(no subject)'}</div>
+                {(pr.level === 'urgent' || pr.level === 'high' || (sla && sla.state !== 'ok') || mate || ext) && (
+                  <div className="tag-row">
+                    {(pr.level === 'urgent' || pr.level === 'high') && <span className="prio-pill" title={pr.reasons.join(' · ')} style={{ '--c': LEVEL_META[pr.level].color } as React.CSSProperties}>{LEVEL_META[pr.level].label}</span>}
+                    {sla && sla.state !== 'ok' && <span className={`sla-pill ${sla.state}`} title="Waiting for your reply"><Icon name="clock" size={11} /> {sla.state === 'overdue' ? 'Overdue' : 'Due'} {fmtWait(sla.waitingHours)}</span>}
+                    {ext && <span className="ext-pill">EXT</span>}
+                    {mate && <span className="assignee" title={`Assigned to ${mate.name}`}><span style={{ background: mate.color }}>{initials({ name: mate.name, email: '' })}</span>{mate.name}</span>}
+                  </div>
+                )}
                 <div className="row-bottom">
                   {sel.accountId === 'all' && acc && <span className="acct-tag" style={{ color: acc.color, background: `${acc.color}1f` }}>{accountLabel(acc)}</span>}
                   <span className="preview ellipsis">{i.preview || ''}</span>
@@ -383,14 +469,21 @@ export function MailList({ sel, accounts, folders, onMenu, onOpen, onOpenThread,
         <button className="fab" onClick={onCompose}><Icon name="pen" /> <span>Compose</span></button>
       )}
 
+      {help && (
+        <Sheet title="Keyboard shortcuts" onClose={() => setHelp(false)}>
+          <div className="shortcuts">
+            {SHORTCUTS.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}
+          </div>
+        </Sheet>
+      )}
       {snoozing && <TimeSheet title={`Snooze ${snoozing.length > 1 ? `${snoozing.length} emails` : 'until…'}`} onClose={() => setSnoozing(null)} onPick={(at) => snoozeItems(snoozing, at)} />}
     </div>
   );
 }
 
 /** Row with long-press to select and horizontal swipe actions. */
-function SwipeRow({ onLongPress, onClick, onSwipe, left, right, children, className }: {
-  onLongPress(): void; onClick(): void; onSwipe(d: 'left' | 'right'): void;
+function SwipeRow({ onLongPress, onClick, onSwipe, left, right, children, className, dataKey }: {
+  onLongPress(): void; onClick(): void; onSwipe(d: 'left' | 'right'): void; dataKey?: string;
   left: SwipeAction; right: SwipeAction; children: React.ReactNode; className: string;
 }) {
   const [dx, setDx] = useState(0);
@@ -448,7 +541,7 @@ function SwipeRow({ onLongPress, onClick, onSwipe, left, right, children, classN
   const offset = leaving ? leaving * width.current : dx;
 
   return (
-    <div className="swipe-wrap">
+    <div className="swipe-wrap" data-key={dataKey}>
       {meta && (
         <div className={`swipe-bg ${dx > 0 ? 'right' : 'left'}`} style={{ background: meta.color, opacity: passed ? 1 : 0.7 }}>
           <Icon name={meta.icon} style={{ transform: passed ? 'scale(1.2)' : undefined, transition: 'transform .15s' }} />

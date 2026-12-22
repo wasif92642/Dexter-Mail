@@ -9,10 +9,11 @@ import { exportConfig, importConfig } from '../lib/config';
 import { device, isDesktop } from '../lib/platform';
 import { getPrefs, savePrefs, type Prefs, type SwipeAction } from '../lib/prefs';
 import { applyTheme } from '../lib/theme';
+import { DEFAULT_LAYOUT, getLayout, setLayout, type Density } from '../lib/layout';
 import { Icon, type IconName } from './Icons';
 import { Header, Section, Toggle } from './ui';
 
-export type SettingsPage = 'notify' | 'rules' | 'writing';
+export type SettingsPage = 'notify' | 'rules' | 'writing' | 'workflows' | 'team';
 
 interface Props {
   accounts: Account[];
@@ -30,6 +31,7 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
   const [testing, setTesting] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [theme, setTheme] = useState(localStorage.getItem('theme') || 'system');
+  const [density, setDensity] = useState<Density>(getLayout().density);
   const [images, setImages] = useState(localStorage.getItem('alwaysImages') === '1');
   const [prefs, setPrefs] = useState<Prefs>(getPrefs);
   const importRef = useRef<HTMLInputElement>(null);
@@ -195,6 +197,11 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
           {link('pen', 'Writing', 'Signatures & text shortcuts', () => onOpen('writing'))}
         </Section>
 
+        <Section title="Workspace & compliance" icon="shield">
+          {link('users', 'Team queue & policies', 'Teammates, reply SLA, external tags, phishing and data-loss checks', () => onOpen('team'))}
+          {link('zap', 'Workflows', 'If-this-then-that automation: route, assign, flag, create tasks', () => onOpen('workflows'))}
+        </Section>
+
         <Section title="Security & privacy" icon="lock">
           <div className="pad-card">
             {!isDesktop && <Toggle label="App lock" hint="Fingerprint / face / PIN when opening the app" checked={prefs.appLock} onChange={toggleLock} />}
@@ -211,6 +218,14 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
               </button>
             ))}
           </div>
+          <div className="segmented m-card">
+            {(['comfortable', 'compact'] as Density[]).map((dn) => (
+              <button key={dn} className={density === dn ? 'on' : ''} onClick={() => { setDensity(dn); setLayout({ density: dn }); }}>
+                <Icon name={dn === 'compact' ? 'list' : 'layers'} size={16} /> {dn === 'compact' ? 'Compact list' : 'Comfortable list'}
+              </button>
+            ))}
+          </div>
+          {isDesktop && link('grid', 'Reset pane sizes', 'Sidebar and message list back to their default widths (you can also drag the dividers)', () => { setLayout({ side: DEFAULT_LAYOUT.side, list: DEFAULT_LAYOUT.list, sideHidden: false }); toast('Pane sizes reset'); })}
         </Section>
 
         <Section title="Move setup between devices" icon="download">
@@ -219,7 +234,7 @@ export function Settings({ accounts, onBack, onEditAccount, onAddAccount, onAcco
           <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => { doImport(e.target.files?.[0]); e.target.value = ''; }} />
         </Section>
 
-        <p className="muted small center">Dexter Mail 1.4 · personal build</p>
+        <p className="muted small center">Dexter Mail 1.5.0 · personal build</p>
         <div style={{ height: 40 }} />
       </div>
     </div>

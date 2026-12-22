@@ -10,7 +10,7 @@ export type Category = 'people' | 'updates' | 'newsletters' | 'promotions';
 export const CATEGORY_LABEL: Record<Category, string> = { people: 'People', updates: 'Updates', newsletters: 'Newsletters', promotions: 'Promotions' };
 
 const PROMO = /\b(sale|% ?off|offer|deal|discount|coupon|promo|free shipping|limited time|save \d+|black friday|cyber monday|flash)\b/i;
-const AUTOMATED = /(no-?reply|do-?not-?reply|notifications?|alerts?|updates?|mailer|news|info|support|billing|account|security|team|hello|digest)@/i;
+const AUTOMATED = /(no-?reply|do-?not-?reply|notifications?|alerts?|updates?|mailer|news|info|support|billing|account|security|team|hello|digest|orders?|statements?|itinerary|receipts?|invoices?|tickets|status|shipping|\bap|\bci|builds?|people|hr|payroll|remittance)@/i;
 
 const aiCats: Record<string, Category> = (() => { try { return JSON.parse(localStorage.getItem('aiCats') || '{}'); } catch { return {}; } })();
 export function setAiCategory(messageId: string, c: Category) {

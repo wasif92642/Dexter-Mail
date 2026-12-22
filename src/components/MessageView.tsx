@@ -16,6 +16,7 @@ import { addTask, duePresets, fmtDue } from '../lib/tasks';
 import { Icon } from './Icons';
 import { TimeSheet } from './SnoozeSheet';
 import { AiDots, Sheet } from './ui';
+import { PriorityStrip, SecurityBanner, TeamPanel } from './MessageInsights';
 
 interface Props {
   item: Item;
@@ -307,6 +308,14 @@ export function MessageView({ item, accounts, folders, onBack, onCompose, onWebS
                 )}
               </div>
             </div>
+
+            <SecurityBanner msg={msg} account={account} onJunk={() => {
+              const t = roleName('junk');
+              if (!t) return toast('No junk folder found', 'err');
+              act(() => Mail.moveMessages({ ...base, target: t }), 'Reported and moved to Junk');
+            }} />
+            <PriorityStrip msg={msg} account={account} />
+            <TeamPanel item={item} msg={msg} toast={toast} />
 
             {invite && (
               <div className="event-card">

@@ -1,4 +1,5 @@
 import { Mail, isDesktop, isNative } from './mail';
+import { applyLayout } from './layout';
 
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -26,6 +27,7 @@ export function initTheme() {
   syncSystemBars();
   media.addEventListener?.('change', syncSystemBars);
   if (isDesktop) document.documentElement.classList.add('desktop');
+  applyLayout();
   if (isNative) {
     // Fallback in case the native inset injection ran before the page loaded.
     Mail.getInsets().then((i) => {

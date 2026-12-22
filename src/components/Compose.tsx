@@ -8,6 +8,7 @@ import { askText } from '../lib/dialog';
 import { device } from '../lib/platform';
 import { errMsg, escapeHtml, fileToBase64, fmtSize } from '../lib/util';
 import { markdownToHtml, markdownToText } from '../lib/smart';
+import { dlpScan, getEnterpriseSettings } from '../lib/enterprise';
 import { AI_OFF, aiAllows, aiReady, fixGrammar, rewrite, suggestContinuation, writeEmail } from '../ai/ai';
 import { useAiConfig } from '../ai/useAiConfig';
 import { applyFix, checkGrammar, type GrammarIssue } from '../ai/grammar';
@@ -308,6 +309,10 @@ export function Compose({ draft, accounts, onClose, onSend, toast }: Props) {
       .filter((x) => !/[^\s<@]+@[^\s>@]+\.[^\s>@]+/.test(x));
     if (bad.length) { toast(`Invalid address: ${bad[0]}`, 'err'); return false; }
     if (!d.subject.trim() && !confirm('Send without a subject?')) return false;
+    if (getEnterpriseSettings().dlp) {
+      const { findings } = dlpScan({ to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, body: d.body, files }, account);
+      if (findings.length && !confirm(`Data-loss check found sensitive content:\n\n${findings.map((f) => `• ${f.label} (${f.sample})`).join('\n')}\n\nSend anyway?`)) return false;
+    }
     return true;
   }
 

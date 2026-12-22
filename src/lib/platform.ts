@@ -14,6 +14,14 @@ declare global {
 
 export const isNative = Capacitor.isNativePlatform();
 export const desktop: DesktopBridge | undefined = typeof window !== 'undefined' ? window.dexterDesktop : undefined;
-export const isDesktop = !!desktop;
+/** Plain browser (npm run dev / demo with sample data), neither Android nor Electron. */
+export const isWeb = !isNative && !desktop;
+const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+/**
+ * Desktop behaviour (three-pane layout, keyboard shortcuts, hover). Electron always; the web demo too
+ * on a mouse-driven screen, unless `?mobile` forces the phone layout for previewing the Android UI.
+ */
+export const isDesktop = !!desktop || (isWeb && !params.has('mobile') && (params.has('desktop') || !coarse));
 /** "phone" or "computer", for text shown to the user. */
 export const device = isDesktop ? 'computer' : 'phone';
